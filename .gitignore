@@ -1,0 +1,66 @@
+# Scribe — only the code and what's needed to install and run it is tracked:
+#   src/  tests/  configs/config.example.yaml  pyproject.toml  README.md  LICENSE
+#   .env.example  .gitignore  .github/workflows/tests.yml
+
+# ---- Secrets & personal settings (never commit) ----
+.env
+.env.*
+!.env.example
+configs/*
+!configs/config.example.yaml
+
+# ---- Your data: papers seen, daily digests, logs ----
+data/
+digests/
+*.db
+*.db-shm
+*.db-wal
+*.log
+
+# ---- Docs, notes, scripts and other extras (kept locally only) ----
+docs/
+scripts/
+notebooks/
+instructions/
+viz/
+*.md
+!README.md
+*.png
+*.jpg
+*.jpeg
+*.svg
+*.drawio
+*.ipynb
+.claude/
+CLAUDE.md
+
+# ---- CI: only the test workflow ----
+.github/*
+!.github/workflows/
+.github/workflows/*
+!.github/workflows/tests.yml
+
+# ---- Python / tooling ----
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+.eggs/
+build/
+dist/
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.ipynb_checkpoints/
+
+# ---- Editors & OS ----
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
