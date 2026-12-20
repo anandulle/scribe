@@ -113,16 +113,21 @@ class OpenAICompatibleClient:
     """Any OpenAI-compatible ``/chat/completions`` endpoint."""
 
     def __init__(self, base_url: str = "https://api.openai.com/v1", model: str = "gpt-4o-mini",
-                 api_key: str = "", timeout: float = 120, max_output_tokens: int = 800) -> None:
+                 api_key: str = "", timeout: float = 120, max_output_tokens: int = 800,
+                 extra_body: dict | None = None) -> None:
         self._url = (base_url or "https://api.openai.com/v1").rstrip("/") + "/chat/completions"
         self._model, self._api_key = model, api_key
         self._timeout, self._max_output_tokens = timeout, max_output_tokens
+        # Extra request fields for servers that take them, e.g. vLLM:
+        # {"chat_template_kwargs": {"enable_thinking": False}} switches Qwen3's reasoning off.
+        self._extra_body = dict(extra_body or {})
 
     def generate(self, prompt: str, system: str | None = None) -> str:
         try:
             resp = httpx.post(self._url, timeout=self._timeout,
                               headers={"Authorization": "Bearer " + self._api_key},
-                              json={"model": self._model, "messages": _messages(prompt, system),
+                              json={**self._extra_body, "model": self._model,
+                                    "messages": _messages(prompt, system),
                                     "max_tokens": self._max_output_tokens})
             resp.raise_for_status()
             content = resp.json()["choices"][0]["message"]["content"] or ""
@@ -179,7 +184,8 @@ def make_llm_client(llm_cfg: dict) -> LLMClient:
                             keep_alive=llm_cfg.get("keep_alive"), **common)
     if provider == "openai":
         return OpenAICompatibleClient(base_url=base_url, model=model or "gpt-4o-mini",
-                                      api_key=_api_key(llm_cfg), **common)
+                                      api_key=_api_key(llm_cfg),
+                                      extra_body=llm_cfg.get("extra_body"), **common)
     if provider == "anthropic":
         return AnthropicClient(model=model, api_key=_api_key(llm_cfg), base_url=base_url, **common)
     raise RuntimeError(f"Unknown LLM provider {provider!r}")

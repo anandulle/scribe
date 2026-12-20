@@ -95,3 +95,26 @@ def test_ollama_strips_think_blocks():
     answer = MagicMock(done_reason="stop", message=MagicMock(content="<think>hmm</think>{\"a\": 1}"))
     with patch.object(c, "_chat", return_value=answer):
         assert c.generate("p", system="s") == '{"a": 1}'
+
+
+def test_openai_client_sends_extra_body_for_vllm_servers(monkeypatch):
+    """vLLM + Qwen3: chat_template_kwargs must reach the server so thinking stays off."""
+    monkeypatch.setenv("SCRIBE_TEST_KEY", "local")
+    extra = {"chat_template_kwargs": {"enable_thinking": False}}
+    c = llm.make_llm_client({"provider": "openai", "model": "m", "base_url": "http://127.0.0.1:8000/v1",
+                             "api_key_env": "SCRIBE_TEST_KEY", "extra_body": extra})
+    assert isinstance(c, llm.OpenAICompatibleClient)
+    ok = _resp({"choices": [{"message": {"content": "hi"}}]})
+    with patch("scribe.processing.llm.httpx.post", return_value=ok) as post:
+        c.generate("p", system="s")
+    body = post.call_args.kwargs["json"]
+    assert body["chat_template_kwargs"] == {"enable_thinking": False}
+    assert body["model"] == "m" and body["messages"][0] == {"role": "system", "content": "s"}
+
+
+def test_openai_client_without_extra_body_is_unchanged():
+    c = llm.OpenAICompatibleClient(api_key="k")
+    with patch("scribe.processing.llm.httpx.post",
+               return_value=_resp({"choices": [{"message": {"content": "x"}}]})) as post:
+        c.generate("p")
+    assert set(post.call_args.kwargs["json"]) == {"model", "messages", "max_tokens"}
