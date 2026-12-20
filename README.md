@@ -11,6 +11,47 @@
   <img src="assets/scribe-overview.svg" alt="How Scribe works: your topics go through five steps (find, keep only new, rank, summarize, deliver). The AI model runs on your laptop with Ollama, or free in the cloud with GitHub Actions and a Kaggle GPU." width="100%">
 </p>
 
+## What's new in 1.0
+
+- **Any topic.** Not just biomedicine: prompts, sources and defaults are field-neutral (physics, economics, AI, medicine, anything).
+- **Learns your field first.** Finds the best-known papers, journals and authors for each topic, then looks for new work that builds on them ([details](#learning-your-field)).
+- **Research questions and your own key papers.** Ask specific questions, and add your own publications as a hint (never more than 30% of what it learns).
+- **One simple setup, three ways in.** A point-and-click page that asks everything once and remembers it. It asks before changing anything that already exists.
+- **Free cloud run from this one repository.** GitHub Actions plus a free Kaggle GPU (Qwen3-30B-A3B). No second repository; the list of papers you've seen lives on the `scribe-state` branch.
+- **Windows fixes**, an optional OpenAlex key, and a much larger test suite.
+
+## Pick your way in
+
+| You are… | Do this | Needs |
+|---|---|---|
+| **Not technical** | Open the **web app** (`https://<owner>.github.io/scribe/`) and answer the form ([steps](#not-even-python-use-the-web-app)) | A browser and a GitHub account |
+| **Comfortable with a download** | Double-click **`start.bat`** (Windows) or run `bash start.sh` (macOS/Linux) | Python 3.11+ |
+| **A terminal person** | `pip install -e .` then `scribe setup`, or edit the files ([quick start](#quick-start-5-minutes)) | Python 3.11+ |
+
+All three ask the same questions and end in the same place, so you can switch between them later.
+
+## How to enter your details
+
+Answer these once. Each line says what to type and where to get it.
+
+| Field | What to type | Example / where to get it |
+|---|---|---|
+| **Topics** | One topic per line. Broad is fine, the AI writes the detailed searches. Up to 8 topics and questions together in the cloud | `quantum error correction`, `LLM agents for software engineering`, `monetary policy and inflation` |
+| **Research questions** (optional) | A specific question per line | `Does retrieval augmentation reduce hallucinations in small models?` |
+| **Learn each field first** | Leave ticked | Finds the field's best-known papers, journals and authors |
+| **Your key publications** (optional) | DOIs, links or titles, one per line | `10.1038/s41586-021-03819-2` or the paper title |
+| **How recent / top papers** | Days to look back (default 3) and papers per topic in the email (default 3) | `3` and `3` |
+| **Send the digest to** | One or more addresses, comma separated | `you@gmail.com, colleague@uni.edu` |
+| **Gmail address that sends it** | The Gmail account the app password belongs to | `you@gmail.com` |
+| **Gmail app password** | 16 letters, spaces don't matter | [Turn on 2-step verification](https://myaccount.google.com/signinoptions/twosv), then [create an app password](https://myaccount.google.com/apppasswords) named "Scribe" |
+| **Kaggle username and API key** (cloud) | From your Kaggle account | [Sign up](https://www.kaggle.com/account/login?phase=startRegisterTab), verify your phone number in [Settings](https://www.kaggle.com/settings) (needed for the GPU), then **API → Create New Token** |
+| **GitHub token** (cloud) | A classic token with `repo` and `workflow` | [This link](https://github.com/settings/tokens/new?scopes=repo,workflow&description=Scribe%20setup) fills it in; press **Generate token** and copy it (starts with `ghp_`) |
+| **Time, timezone, days** (cloud) | When the digest should start | `09:00`, `Asia/Kolkata`, Mon-Fri. The email arrives 20-40 minutes later |
+
+Keys are stored encrypted on GitHub (cloud) or in the private `.env` on your computer, and are never shown again. Leave a key field blank later to keep the saved one.
+
+---
+
 ## Easy setup (no file editing)
 
 One repository, one page. Scribe asks every question once, remembers the answers, and (in the cloud) starts the pipeline for you.
@@ -22,18 +63,7 @@ One repository, one page. Scribe asks every question once, remembers the answers
 
 It finds Python 3.11+ ([download](https://www.python.org/downloads/) if missing), installs Scribe into a private `.venv`, and opens the setup page in your browser. (By hand: `pip install -e .` then `scribe setup`.)
 
-**2. First time: answer the questions.** Already set up: the page says **"Your settings are saved"** and offers **Run now with my saved settings** or **Change my settings**.
-
-| Question | What you give |
-|---|---|
-| **Topics** | Any field, one per line. Broad headings are enough: Scribe writes the detailed searches |
-| **Research questions** *(optional)* | Specific things you want answered, e.g. "Does retrieval augmentation reduce hallucinations in small models?". Each is followed like its own topic |
-| **Learn each field first** | On by default: Scribe works out the field's best-known papers, journals and authors ([details](#learning-your-field)) |
-| **Your key publications** *(optional)* | DOIs, links or titles. They guide the search but never make up more than 30% of what Scribe learns |
-| **Email** | Where the digest goes, the Gmail that sends it, and a Gmail app password (links on the page) |
-| **Kaggle** *(cloud)* | Username and API key for the free GPU (links on the page) |
-| **GitHub** *(cloud)* | One token. A link on the page opens GitHub with the right permissions ticked |
-| **When** *(cloud)* | Time, timezone and days |
+**2. First time: answer the questions** ([what to type in each field](#how-to-enter-your-details)). Already set up: the page says **"Your settings are saved"** and offers **Run now with my saved settings** or **Change my settings**.
 
 **3. Choose where it runs.**
 
@@ -250,18 +280,16 @@ Between 17:00 and 18:00 a notice says Scribe is done for the day. On Linux, `sch
 
 ## Run it in the cloud (no laptop needed)
 
-> **Easiest:** run `scribe setup`, choose *In the cloud*, and it does every step below for you ([see above](#easy-setup-no-file-editing)). The manual steps are kept here for reference.
+> **Easiest:** use the [web app](#not-even-python-use-the-web-app) or `scribe setup` and choose *In the cloud*. They do every step below for you. The manual steps are kept here for reference.
 
-Scribe can run by itself every weekday from **GitHub Actions**, with the AI model (**Qwen3-30B-A3B** through
-vLLM) on **Kaggle's free T4 × 2 GPUs**. It costs nothing, needs no paid AI API, and no computer has to stay on.
-**Everything it makes stays private:** each digest is saved in your private results repository, and an email
-brings a link and a one-time code that opens it in any browser.
+Scribe runs by itself on **GitHub Actions**, with the AI model (**Qwen3-30B-A3B** through vLLM) on **Kaggle's free T4 × 2 GPUs**. It costs nothing, needs no paid AI API, and no computer has to stay on. It uses only your own copy of this repository.
 
-The easiest way is **[Research Runner](https://github.com/anandulle/research-runner)**: `python setup/setup.py`
-copies this repository, creates your private results repository and sets every secret. To do it by hand,
-follow [deploy/SETUP.txt](deploy/SETUP.txt) (seven secrets including `RESULTS_DEPLOY_KEY`, and the variable
-`ENABLE_DIGEST = true`). Then run the **daily-digest** workflow once with *smoke_test* ticked; after that it
-starts by itself Mon–Fri at 09:00 IST, and your Research Runner site shows each run's status.
+1. **Fork** this repository on GitHub.
+2. In your fork, **Settings → Secrets and variables → Actions**, add six secrets: `KAGGLE_USERNAME`, `KAGGLE_KEY`, `SMTP_PASSWORD`, `SCRIBE_EMAIL_FROM`, `SCRIBE_EMAIL_TO`, and `SCRIBE_CONFIG` (the text of your config, see [config.kaggle.example.yaml](deploy/config.kaggle.example.yaml)). Add the variable `ENABLE_DIGEST = true`.
+3. **Actions → daily-digest → Run workflow** with *smoke_test* ticked. You should get a short digest email in about 15-30 minutes.
+4. From then on it starts by itself at the time in `.github/workflows/daily-digest.yml` (default Mon-Fri 03:30 UTC = 09:00 IST).
+
+The papers you have already seen are kept on the `scribe-state` branch of your copy. Full steps, costs and troubleshooting, including the optional private history repository: [deploy/SETUP.txt](deploy/SETUP.txt).
 
 ---
 
