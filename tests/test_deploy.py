@@ -445,3 +445,36 @@ def test_daily_run_attaches_only_finished_caches():
     run = STEPS[_step("Run Scribe on Kaggle")]["run"]
     assert "scribe-cache-$kind" in run and "grep -qi COMPLETE" in run
     assert '"kernel_sources": os.environ["CACHES"].split()' in run
+
+
+def test_resend_only_uses_no_gpu_and_saves_nothing():
+    for name in ("Upload config", "Run Scribe on Kaggle"):
+        assert "inputs.resend_last != true" in STEPS[_step(name)]["if"]
+    assert "inputs.resend_last == true" in STEPS[_step("Fetch the last Kaggle result")]["if"]
+    save = STEPS[_step("Save state")]["if"]
+    assert "inputs.smoke_test != true" in save and "inputs.resend_last != true" in save
+
+
+def test_send_digest_tries_587_when_gmail_drops_465(tmp_path, monkeypatch):
+    ports = []
+
+    def flaky(cfg, *a):
+        ports.append(cfg["smtp_port"])
+        if cfg["smtp_port"] == 465:
+            raise DeliveryError("Could not send email via smtp.gmail.com:465 (while connecting): "
+                                "Connection unexpectedly closed")
+    monkeypatch.setattr(send_digest, "send_smtp", flaky)
+    monkeypatch.setenv("SCRIBE_EMAIL_TO", " to@example.com\n")
+    monkeypatch.setenv("SCRIBE_EMAIL_FROM", "from@example.com\n")
+    assert send_digest.main(_out(tmp_path)) == 0
+    assert ports == [465, 587]
+
+
+def test_send_digest_does_not_retry_a_wrong_password(tmp_path, monkeypatch):
+    ports = []
+
+    def wrong(cfg, *a):
+        ports.append(cfg["smtp_port"])
+        raise DeliveryError("Email login failed — check the app password in .env.")
+    monkeypatch.setattr(send_digest, "send_smtp", wrong)
+    assert send_digest.main(_out(tmp_path)) == 1 and ports == [465]

@@ -81,3 +81,15 @@ def test_mail_app_unconfirmed_is_an_error():
     with patch.object(d.sys, "platform", "darwin"), patch.object(d.subprocess, "run", return_value=pending):
         with pytest.raises(d.DeliveryError, match="Outbox"):
             d.send_mail_app(EMAIL, "S", "t")
+
+
+def test_smtp_error_names_the_stage_and_strips_stray_whitespace(monkeypatch):
+    import smtplib
+    server = MagicMock()
+    server.__enter__.return_value = server
+    server.login.side_effect = smtplib.SMTPServerDisconnected("Connection unexpectedly closed")
+    monkeypatch.setattr(d.smtplib, "SMTP_SSL", MagicMock(return_value=server))
+    monkeypatch.setenv("SMTP_PASSWORD", "abcdabcdabcdabcd\n")
+    with pytest.raises(d.DeliveryError, match="while logging in"):
+        d.send_smtp({**EMAIL, "sender": "me@example.com\n"}, "S", "t")
+    assert server.login.call_args.args == ("me@example.com", "abcdabcdabcdabcd")

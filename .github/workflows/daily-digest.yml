@@ -14,6 +14,10 @@ on:
         description: "Cheap test: 1 topic, 1 summarized paper, state NOT saved (same model, same GPUs)"
         type: boolean
         default: true
+      resend_last:
+        description: "Only re-send the last Kaggle result by email (no GPU, nothing saved): for testing email"
+        type: boolean
+        default: false
 
 concurrency:
   group: daily-digest
@@ -79,6 +83,7 @@ jobs:
           ls -la state/data 2>/dev/null || echo "no saved state yet (first run)"
 
       - name: Upload config + state + job to the private Kaggle dataset
+        if: ${{ inputs.resend_last != true }}
         env:
           SMOKE: ${{ inputs.smoke_test }}
         run: |
@@ -120,6 +125,7 @@ jobs:
           [ "$now" -gt "$before" ] || { echo "Kaggle did not publish the new dataset version"; exit 1; }
 
       - name: Run Scribe on Kaggle (GPU)
+        if: ${{ inputs.resend_last != true }}
         env:
           SMOKE: ${{ inputs.smoke_test }}
         run: |
@@ -164,6 +170,13 @@ jobs:
           ls -R out | head -50
           [ -f out/vllm.log.txt ] && tail -n 20 out/vllm.log.txt || true
 
+      - name: Fetch the last Kaggle result (no GPU)
+        if: ${{ inputs.resend_last == true }}
+        run: |
+          mkdir -p out
+          kaggle kernels output "$KAGGLE_USERNAME/scribe-run" -p out -o
+          ls out
+
       - name: Email the digest
         env:
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
@@ -172,7 +185,7 @@ jobs:
         run: python deploy/send_digest.py out
 
       - name: Save state (only after the email succeeded)
-        if: ${{ inputs.smoke_test != true }}
+        if: ${{ inputs.smoke_test != true && inputs.resend_last != true }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

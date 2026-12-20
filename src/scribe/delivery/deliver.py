@@ -78,11 +78,11 @@ def send_smtp(email_cfg: dict, subject: str, text: str, html: str | None = None,
     missing = [k for k in ("smtp_host", "smtp_port", "sender", "recipient") if not email_cfg.get(k)]
     if missing:
         raise DeliveryError("email_config is missing: " + ", ".join(missing))
-    password = os.environ.get("SMTP_PASSWORD")
+    password = (os.environ.get("SMTP_PASSWORD") or "").strip()
     if not password:
         raise DeliveryError("SMTP_PASSWORD is not set — add your Gmail app password to .env.")
     host, port = str(email_cfg["smtp_host"]), int(email_cfg["smtp_port"])
-    sender, recipients = str(email_cfg["sender"]), as_list(email_cfg["recipient"])
+    sender, recipients = str(email_cfg["sender"]).strip(), as_list(email_cfg["recipient"])
     use_ssl = bool(email_cfg.get("ssl")) or port == 465
     if not use_ssl and not email_cfg.get("starttls", True):
         raise DeliveryError("Refusing to log in without encryption (enable ssl or starttls).")
@@ -91,18 +91,22 @@ def send_smtp(email_cfg: dict, subject: str, text: str, html: str | None = None,
                         sender_name=str(email_cfg.get("sender_name") or ""))
     context = ssl.create_default_context()
     logger.info("Sending email via %s:%d", host, port)
+    stage = "connecting"                        # named in the error: says where the server gave up
     try:
         server = (smtplib.SMTP_SSL(host, port, timeout=60, context=context) if use_ssl
                   else smtplib.SMTP(host, port, timeout=60))
         with server:
             if not use_ssl:
+                stage = "starting TLS"
                 server.starttls(context=context)
-            server.login(str(email_cfg.get("username") or sender), password)
+            stage = "logging in"
+            server.login(str(email_cfg.get("username") or sender).strip(), password)
+            stage = "sending"
             server.sendmail(sender, recipients, msg.as_string())
     except smtplib.SMTPAuthenticationError as exc:
         raise DeliveryError("Email login failed — check the app password in .env.") from exc
     except (smtplib.SMTPException, OSError) as exc:
-        raise DeliveryError(f"Could not send email via {host}:{port}: {exc}") from exc
+        raise DeliveryError(f"Could not send email via {host}:{port} (while {stage}): {exc}") from exc
     logger.info("Email sent to %d recipient(s)", len(recipients))
 
 
