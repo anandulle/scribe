@@ -47,12 +47,157 @@
   .readylist { list-style:none; padding:0; margin:12px 0; } .readylist li { padding:3px 0; font-size:14px; } .readylist li.ok::before { content:"\2713  "; color:var(--ok); font-weight:700; } .readylist li.bad::before { content:"\2717  "; color:var(--bad); font-weight:700; }
   .privacy { font-size:13px; color:var(--muted); }
 .filebtn{display:inline;color:#2456d6;text-decoration:underline;cursor:pointer;font-weight:600}
+
+  /* ===== landing: header, hero, how it works, scroll motion ===== */
+  :root { --ease:cubic-bezier(.2,.7,.2,1); --night:#0a0f1e; --paper:#f6f3ee; --glow1:#4f8bff; --glow2:#37e6b0; --glow3:#ffb24a;
+          --serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif; }
+  html { scroll-behavior:smooth; scroll-padding-top:76px; }
+  body { background:var(--paper); }
+  #progress { position:fixed; left:0; top:0; height:3px; width:100%; transform-origin:0 50%; transform:scaleX(var(--p,0)); z-index:60;
+              background:linear-gradient(90deg,var(--glow1),var(--glow2),var(--glow3)); }
+  .site { position:sticky; top:0; z-index:50; display:flex; align-items:center; gap:18px; padding:12px clamp(16px,4vw,40px);
+          color:#fff; background:rgba(10,15,30,.93); backdrop-filter:blur(14px) saturate(140%); -webkit-backdrop-filter:blur(14px) saturate(140%);
+          border-bottom:1px solid rgba(255,255,255,.08); transition:background .3s var(--ease), box-shadow .3s var(--ease); }
+  .site.scrolled { background:rgba(10,15,30,.97); box-shadow:0 8px 30px rgba(0,0,0,.25); }
+  .brand { font-family:var(--serif); font-size:22px; font-weight:700; letter-spacing:.01em; color:#fff; text-decoration:none; display:flex; align-items:center; gap:10px; }
+  .brand i { width:12px; height:12px; border-radius:50%; background:conic-gradient(var(--glow1),var(--glow2),var(--glow3),var(--glow1)); box-shadow:0 0 14px var(--glow2); animation:spin 6s linear infinite; }
+  .site nav { display:flex; gap:22px; margin-left:auto; font-size:14px; }
+  .site nav a { color:rgba(255,255,255,.78); text-decoration:none; position:relative; padding:4px 0; }
+  .site nav a::after { content:""; position:absolute; left:0; bottom:0; height:2px; width:100%; background:var(--glow2); transform:scaleX(0); transform-origin:0 50%; transition:transform .3s var(--ease); }
+  .site nav a:hover { color:#fff; } .site nav a:hover::after { transform:scaleX(1); }
+  .auth { display:flex; align-items:center; gap:10px; }
+  .auth button { border-radius:99px; padding:8px 16px; font-size:14px; }
+  #hdr_signin { background:#fff; color:var(--night); }
+  #hdr_signin:hover { box-shadow:0 0 0 4px rgba(255,255,255,.18); }
+  #hdr_user { display:flex; align-items:center; gap:8px; font-size:14px; color:#fff; }
+  #hdr_user b { width:28px; height:28px; border-radius:50%; display:grid; place-items:center; font-size:13px; text-transform:uppercase;
+                background:linear-gradient(135deg,var(--glow1),var(--glow2)); color:var(--night); }
+  #hdr_signout { background:rgba(255,255,255,.12); color:#fff; }
+  .hero { position:relative; overflow:hidden; background:var(--night); color:#fff; min-height:calc(100vh - 56px); display:grid; align-items:center;
+          padding:clamp(40px,8vh,90px) clamp(16px,5vw,64px) 90px; isolation:isolate; }
+  .hero::before { content:""; position:absolute; inset:0; z-index:-1; opacity:.5; mix-blend-mode:overlay;
+      background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .5 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>"); }
+  .blob { position:absolute; border-radius:50%; filter:blur(70px); opacity:.55; z-index:-2; will-change:transform; }
+  .b1 { width:46vw; height:46vw; left:-10vw; top:-14vw; background:var(--glow1); animation:drift1 18s ease-in-out infinite alternate; }
+  .b2 { width:38vw; height:38vw; right:-8vw; top:8vh; background:var(--glow2); opacity:.38; animation:drift2 22s ease-in-out infinite alternate; }
+  .b3 { width:30vw; height:30vw; left:30vw; bottom:-14vw; background:var(--glow3); opacity:.28; animation:drift1 26s ease-in-out infinite alternate-reverse; }
+  .hero-grid { max-width:1180px; margin:0 auto; width:100%; display:grid; grid-template-columns:1.1fr .9fr; gap:clamp(24px,5vw,70px); align-items:center; }
+  .eyebrow { display:inline-flex; gap:8px; align-items:center; font-size:13px; letter-spacing:.06em; text-transform:uppercase; padding:6px 14px; border-radius:99px;
+             border:1px solid rgba(255,255,255,.18); background:rgba(255,255,255,.06); color:rgba(255,255,255,.85); }
+  .eyebrow::before { content:""; width:7px; height:7px; border-radius:50%; background:var(--glow2); box-shadow:0 0 10px var(--glow2); animation:pulse 2s ease-in-out infinite; }
+  .hero h1 { font-family:var(--serif); font-weight:700; font-size:clamp(2.6rem,6.4vw,5.2rem); line-height:1.02; letter-spacing:-.02em; margin:20px 0 18px; }
+  .shimmer { background:linear-gradient(90deg,#fff 0%,var(--glow2) 30%,var(--glow1) 55%,#fff 80%); background-size:220% auto; -webkit-background-clip:text; background-clip:text;
+             -webkit-text-fill-color:transparent; animation:shimmer 6s linear infinite; }
+  .lead { font-size:clamp(1.05rem,1.6vw,1.3rem); color:rgba(255,255,255,.78); max-width:34em; margin:0 0 28px; line-height:1.55; }
+  .cta { display:flex; gap:12px; flex-wrap:wrap; }
+  .btn-lg { font-size:17px; padding:14px 26px; border-radius:99px; text-decoration:none; display:inline-block; font-weight:600; transition:transform .25s var(--ease), box-shadow .25s var(--ease); }
+  .btn-main { background:linear-gradient(135deg,var(--glow2),var(--glow1)); color:var(--night); box-shadow:0 10px 30px rgba(55,230,176,.28); }
+  .btn-main:hover { transform:translateY(-3px); box-shadow:0 16px 40px rgba(55,230,176,.4); }
+  .btn-ghost { color:#fff; border:1px solid rgba(255,255,255,.28); background:rgba(255,255,255,.05); }
+  .btn-ghost:hover { background:rgba(255,255,255,.12); transform:translateY(-3px); }
+  .trust { display:flex; gap:10px 22px; flex-wrap:wrap; margin-top:26px; font-size:13.5px; color:rgba(255,255,255,.62); }
+  .trust span::before { content:"\2713"; color:var(--glow2); margin-right:7px; font-weight:700; }
+  .stack { position:relative; height:470px; perspective:900px; }
+  .card3 { position:absolute; width:min(340px,86%); padding:16px 18px; border-radius:18px; color:var(--night); background:rgba(255,255,255,.94);
+           box-shadow:0 30px 60px rgba(0,0,0,.35); transform:translate3d(0,calc(var(--sy,0) * var(--k) * -.12px),0) rotate(var(--r)); will-change:transform; }
+  .card3 small { display:block; font-size:11px; letter-spacing:.08em; text-transform:uppercase; color:#6a7390; margin-bottom:6px; }
+  .card3 b { display:block; font-family:var(--serif); font-size:17px; line-height:1.25; margin-bottom:6px; }
+  .card3 p { margin:0; font-size:13px; color:#44506b; line-height:1.45; }
+  .card3 em { font-style:normal; display:inline-block; margin-top:8px; font-size:12px; font-weight:700; color:#0a6b4d; background:#d7f6ea; padding:3px 10px; border-radius:99px; }
+  .c1 { --k:1; --r:-4deg; left:0; top:10px; animation:bob 7s ease-in-out infinite; }
+  .c2 { --k:2.2; --r:3deg; right:0; top:158px; animation:bob 8s ease-in-out -2s infinite; }
+  .c3 { --k:3.4; --r:-2deg; left:8%; top:316px; animation:bob 9s ease-in-out -4s infinite; }
+  .note { position:absolute; right:0; bottom:-6px; font-size:11px; color:rgba(255,255,255,.45); }
+  .cue { position:absolute; left:50%; bottom:22px; transform:translateX(-50%); width:26px; height:42px; border:2px solid rgba(255,255,255,.4); border-radius:14px; }
+  .cue::after { content:""; position:absolute; left:50%; top:8px; width:4px; height:8px; margin-left:-2px; border-radius:2px; background:#fff; animation:wheel 1.8s ease-in-out infinite; }
+  .sources { background:#fff; border-bottom:1px solid var(--line); overflow:hidden; padding:16px 0; }
+  .marquee { display:flex; width:max-content; gap:56px; animation:marq 28s linear infinite; font-family:var(--serif); font-size:20px; color:#7a8399; }
+  .marquee span::before { content:"\25C6"; margin-right:56px; color:var(--glow1); font-size:10px; vertical-align:middle; }
+  .how { max-width:1100px; margin:0 auto; padding:clamp(56px,10vh,110px) clamp(16px,4vw,32px) 30px; }
+  .how h2.big, .app-title { font-family:var(--serif); font-size:clamp(1.9rem,4vw,3rem); letter-spacing:-.01em; margin:0 0 10px; }
+  .how .sub2 { color:var(--muted); max-width:38em; margin:0 0 38px; font-size:17px; }
+  .steps4 { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:18px; counter-reset:st; position:relative; }
+  .step4 { position:relative; background:#fff; border:1px solid var(--line); border-radius:20px; padding:26px 22px 22px; counter-increment:st;
+           transition:transform .35s var(--ease), box-shadow .35s var(--ease); }
+  .step4:hover { transform:translateY(-6px); box-shadow:0 22px 44px rgba(20,30,60,.12); }
+  .step4::before { content:counter(st,decimal-leading-zero); font-family:var(--serif); font-size:44px; font-weight:700; line-height:1; display:block; margin-bottom:12px;
+                   background:linear-gradient(135deg,var(--glow1),var(--glow2)); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent; }
+  .step4 h3 { margin:0 0 6px; font-size:18px; } .step4 p { margin:0; color:var(--muted); font-size:14.5px; }
+  .app-wrap { background:linear-gradient(180deg,var(--paper),#ece8e0); padding-top:34px; }
+  main#app { padding-top:10px; } main#app section { border-radius:20px; box-shadow:0 10px 30px rgba(20,30,60,.06); border-color:#e6e1d8; }
+  .reveal { opacity:0; transform:translateY(34px); transition:opacity .8s var(--ease), transform .8s var(--ease); transition-delay:var(--d,0ms); }
+  .reveal.in { opacity:1; transform:none; }
+  .foot { text-align:center; color:var(--muted); font-size:13px; padding:10px 16px 40px; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @keyframes drift1 { to { transform:translate3d(8vw,6vw,0) scale(1.12); } }
+  @keyframes drift2 { to { transform:translate3d(-7vw,5vw,0) scale(.92); } }
+  @keyframes shimmer { to { background-position:-220% 0; } }
+  @keyframes pulse { 50% { opacity:.4; transform:scale(.7); } }
+  @keyframes bob { 50% { margin-top:-12px; } }
+  @keyframes wheel { 0% { opacity:0; transform:translateY(0); } 30% { opacity:1; } 100% { opacity:0; transform:translateY(14px); } }
+  @keyframes marq { to { transform:translateX(-50%); } }
+  @keyframes rise { from { opacity:0; transform:translateY(28px); } to { opacity:1; transform:none; } }
+  .hero .rise { animation:rise .9s var(--ease) both; animation-delay:var(--d,0ms); }
+  @media (max-width:860px) { .hero-grid { grid-template-columns:1fr; } .stack { height:340px; } .site nav { display:none; } .site .auth { margin-left:auto; } }
+  @media (prefers-reduced-motion:reduce) {
+    html { scroll-behavior:auto; }
+    *, *::before, *::after { animation:none !important; transition:none !important; }
+    .reveal { opacity:1; transform:none; } .card3 { transform:rotate(var(--r)); }
+  }
 </style>
 </head>
 <body>
+<div id="progress" aria-hidden="true"></div>
+<header class="site" id="top">
+  <a class="brand" href="#top"><i></i>Scribe</a>
+  <nav aria-label="Sections"><a href="#how">How it works</a><a href="#start">Set up</a><a href="https://github.com/anandulle/scribe" target="_blank" rel="noopener noreferrer">GitHub</a></nav>
+  <div class="auth">
+    <button id="hdr_signin" title="Sign in once with your GitHub token; this page then keeps you signed in on this device">Sign in with GitHub</button>
+    <span id="hdr_user" class="hidden"><b id="hdr_avatar">?</b><span id="hdr_name"></span></span>
+    <button id="hdr_signout" class="hidden">Sign out</button>
+  </div>
+</header>
+
+<div class="hero">
+  <div class="blob b1"></div><div class="blob b2"></div><div class="blob b3"></div>
+  <div class="hero-grid">
+    <div>
+      <span class="eyebrow rise">Free &middot; runs in the cloud &middot; nothing to install</span>
+      <h1 class="rise" style="--d:120ms">The best new papers in your field, <span class="shimmer">in one email a day.</span></h1>
+      <p class="lead rise" style="--d:240ms">Tell Scribe what you follow, in any field. It searches four paper databases, learns the landmark work in your area, ranks what is new, and has an AI write plain-language summaries of the best few.</p>
+      <div class="cta rise" style="--d:360ms">
+        <a class="btn-lg btn-main" href="#start">Get started</a>
+        <a class="btn-lg btn-ghost" href="#how">See how it works</a>
+      </div>
+      <div class="trust rise" style="--d:480ms"><span>Your keys are encrypted in your browser</span><span>Runs on your own GitHub</span><span>Change topics any time</span></div>
+    </div>
+    <div class="stack" aria-hidden="true">
+      <div class="card3 c1"><small>Example &middot; top pick</small><b>A new method builds on a landmark paper in your field</b><p>Plain-language summary of what was done, what it found and why it matters.</p><em>&#9733; cites a landmark</em></div>
+      <div class="card3 c2"><small>Example &middot; key author</small><b>Fresh result from a researcher you follow</b><p>Scribe notices authors who keep publishing on your topic.</p><em>&#9733; key author on topic</em></div>
+      <div class="card3 c3"><small>Example &middot; from a top journal</small><b>New study in a core venue for your field</b><p>Short summary, link, and why it stands out.</p><em>&#9733; core journal</em></div>
+      <span class="note">Illustration only</span>
+    </div>
+  </div>
+  <div class="cue" aria-hidden="true"></div>
+</div>
+
+<div class="sources" aria-label="Where papers come from"><div class="marquee"><span>PubMed</span><span>Europe PMC</span><span>OpenAlex</span><span>arXiv</span><span>PubMed</span><span>Europe PMC</span><span>OpenAlex</span><span>arXiv</span><span>PubMed</span><span>Europe PMC</span><span>OpenAlex</span><span>arXiv</span><span>PubMed</span><span>Europe PMC</span><span>OpenAlex</span><span>arXiv</span></div></div>
+
+<div class="how" id="how">
+  <h2 class="big reveal">From a topic to your inbox</h2>
+  <p class="sub2 reveal" style="--d:80ms">You answer a few questions once. Scribe then does the reading every day, on its own, at the time you choose.</p>
+  <div class="steps4">
+    <div class="step4 reveal" style="--d:0ms"><h3>Search</h3><p>Looks through PubMed, Europe PMC, OpenAlex and arXiv for new papers on your topics.</p></div>
+    <div class="step4 reveal" style="--d:120ms"><h3>Learn your field</h3><p>Finds the best-known papers, journals and authors, so new work that builds on them rises.</p></div>
+    <div class="step4 reveal" style="--d:240ms"><h3>Rank and read</h3><p>Removes repeats, ranks what is left, and an AI summarises the top few in plain language.</p></div>
+    <div class="step4 reveal" style="--d:360ms"><h3>Email</h3><p>One tidy digest lands in your inbox on the days you pick. Change topics whenever you like.</p></div>
+  </div>
+</div>
+
+<div class="app-wrap">
 <main id="app">
-  <h1>Scribe setup</h1>
-  <p class="sub">Tell Scribe what you want to follow, in any field. It finds the best new papers every day, ranks them and emails you a digest. Nothing to install: answer here once.</p>
+  <h2 class="app-title reveal" id="start">Set up Scribe</h2>
+  <p class="sub reveal">Two short pages: connect your accounts once, then say what you want to follow.</p>
 
   <section id="intro">
     <h2>How this works</h2>
@@ -166,6 +311,16 @@
         <p class="hint">Every day Scribe searches PubMed, Europe PMC, OpenAlex and arXiv for new papers on your topics, removes repeats and ranks them. For each field it also learns the best-known papers, journals and authors, so new work that builds on them rises to the top. An AI reads the best few and writes a short plain-language summary of each. You get them in one email, the Reader's Digest. It runs by itself at the time you chose, on a free GPU. You say what to follow once, and you can change it here any time.</p>
         <p class="hint">Your connections are in place. Now tell it what you care about: type or paste your topics, or load a list from a file. If you already have papers you like or wrote, add them too and Scribe looks for more like them.</p>
       </section>
+    <section id="sets_box" class="hidden">
+      <h2>Your saved topic sets</h2>
+      <p class="hint">Every time you change your topics, the new list is saved as another set. Nothing is replaced or deleted, so you can always go back to an earlier one. The daily digest uses the set marked <b>in use</b>.</p>
+      <select id="set_pick"></select>
+      <div class="actions">
+        <button class="secondary" id="btn_load_set">Load it into the form</button>
+        <button class="secondary" id="btn_use_set">Use it for the daily digest</button>
+      </div>
+    </section>
+
     <section id="sec_topics">
       <h2><span class="n">1</span>What do you want to follow?</h2>
       <label for="topics">Topics</label>
@@ -182,6 +337,8 @@
       <textarea id="my_papers" style="min-height:70px" placeholder="10.1038/s41586-021-03819-2&#10;Highly accurate protein structure prediction with AlphaFold"></textarea>
       <p class="hint">Or <label class="filebtn">upload your reference list<input type="file" id="file_papers" accept=".bib,.ris,.csv,.tsv,.json,.txt,.md" hidden></label> from Zotero, Mendeley, EndNote or Google Scholar (.bib, .ris, .csv, .json, .txt). The file is read in your browser and never uploaded anywhere.</p>
       <p class="hint" id="upload_msg" role="status"></p>
+      <label for="set_name">Name for this set <span class="pill">optional</span></label>
+      <input type="text" id="set_name" maxlength="60" placeholder="e.g. Pathology AI (a name is made up if you leave it empty)">
       <div class="row">
         <div><label for="max_age_days">Only papers from the last (days)</label>
           <input type="number" id="max_age_days" min="0" max="365" value="3"></div>
@@ -193,7 +350,7 @@
 
   <section id="go">
     <h2><span class="n">2</span>Save and start</h2>
-    <p class="hint">Saving starts a short test run (one topic) so you can see that everything works. After that Scribe runs by itself at the time you chose. Only your topics change here; your email, keys and schedule stay as they are.</p>
+    <p class="hint">The first time, saving starts a short test run (one topic) so you can see that everything works. After that, changing your topics saves them as a new set and never replaces the one in use; you then choose whether the daily digest should use it. Your email, keys and schedule are not touched here.</p>
     <div id="msg" class="msg"></div>
     <div class="actions">
       <button id="btn_start" class="start">▶ Save my topics and start a test run</button>
@@ -220,6 +377,8 @@
   </section>
 
 </main>
+</div>
+<p class="foot">Scribe &middot; open source &middot; your settings live in your own GitHub repository</p>
 
 <!-- sealed-box encryption: vendor scripts first (names as in app/sealedbox.js header) -->
 <script src="vendor/nacl-fast.min.js"></script>

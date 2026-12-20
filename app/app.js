@@ -133,6 +133,33 @@
     return problems(Object.assign({}, a, { topics: ["x"], questions: [] }), have);
   }
 
+  // ---- saved topic sets: every change is kept as a new set; nothing is replaced or deleted ----
+  var SETS_VARIABLE = "SCRIBE_TOPIC_SETS", MAX_SETS = 30;
+  function setOf(a, when) {
+    var tq = topicsAndQuestions(a);
+    return { topics: tq.topics, questions: tq.questions, my_papers: normList(a.my_papers), use_profile: !!a.use_profile,
+             max_age_days: whole(a.max_age_days, 0, 365, 3), top_n: whole(a.top_n, 1, 10, 3), saved: when || "" };
+  }
+  function sig(set) {
+    var low = function (l) { return (l || []).map(function (x) { return String(x).toLowerCase(); }); };
+    return JSON.stringify([low(set.topics), low(set.questions), low(set.my_papers), !!set.use_profile,
+                           whole(set.max_age_days, 0, 365, 3), whole(set.top_n, 1, 10, 3)]);
+  }
+  function currentSets(info) {                        // {active, sets:{name:set}}; a saved-answers setup counts as "Default"
+    if (info && info.sets && info.sets.sets) { return { active: info.sets.active || "", sets: info.sets.sets }; }
+    if (info && info.answers && (info.answers.topics || []).length + (info.answers.questions || []).length) {
+      var d = {}; d.Default = setOf(info.answers, ""); return { active: "Default", sets: d };
+    }
+    return { active: "", sets: {} };
+  }
+  function uniqueName(wanted, set, sets) {
+    var base = String(wanted || "").replace(/\s+/g, " ").trim().slice(0, 60);
+    if (!base) { base = "Set " + (Object.keys(sets).length + 1) + ": " + ((set.topics[0] || set.questions[0] || "topics").slice(0, 30)); }
+    var name = base, n = 2;
+    while (Object.prototype.hasOwnProperty.call(sets, name)) { name = base + " (" + n + ")"; n++; }
+    return name;
+  }
+
   function topicProblems(a) {
     return problems({ topics: a.topics, questions: a.questions, my_papers: a.my_papers, use_profile: a.use_profile,
                       email_to: "x@x.xx", email_from: "x@x.xx", smtp_password: "x", kaggle_username: "x",
@@ -228,6 +255,9 @@
     if (!info.cron) { info.missing.push("the daily schedule"); }
     var saved = await gh.request("GET", "/repos/" + repo + "/actions/variables/" + ANSWERS_VARIABLE, { ok: [200, 404] });
     if (saved.status === 200 && saved.data) { try { info.answers = JSON.parse(saved.data.value); } catch (e) { info.answers = null; } }
+    var sv = await gh.request("GET", "/repos/" + repo + "/actions/variables/" + SETS_VARIABLE, { ok: [200, 404] });
+    info.sets = null;
+    if (sv.status === 200 && sv.data) { try { info.sets = JSON.parse(sv.data.value); } catch (e) { info.sets = null; } }
     info.configured = info.missing.length === 0;
     return info;
   }
@@ -365,22 +395,43 @@
       await setSchedule(gh, repo, branch, kplan.cron, log);
       log("✓ Scheduled: " + kplan.words);
       state = { repo: repo, branch: branch, cron: kplan.cron, when: kplan.words, updated: true };
-    } else if (opts.topicsOnly) {                                  // page 2: only the topics (and switch the digest on)
+    } else if (opts.topicsOnly) {                                  // page 2: topic sets (never replaces or deletes one)
       var others = info.missing.filter(function (n) { return n !== "SCRIBE_CONFIG" && n !== "ENABLE_DIGEST"; });
       if (others.length) { throw new CloudError("Finish page 1 first: still missing " + others.join(", ") + "."); }
-      if (info.configured && !info.answers && !opts.replaceConfirmed) {
-        throw new CloudError("Please confirm that your topic list should replace the saved one.");
+      var action = opts.action || "activate-new";                  // activate-new | save-only | switch
+      if (action !== "save-only" && info.configured && !info.answers && !opts.replaceConfirmed) {
+        throw new CloudError("Please confirm that this topic set should replace the one in use.");
       }
-      var tbad = topicProblems(a);
-      if (tbad.length) { throw new CloudError(tbad.join(" ")); }
-      var pick = {};
-      ["topics", "questions", "my_papers", "use_profile", "max_age_days", "top_n"].forEach(function (k) { pick[k] = a[k]; });
-      var merged = Object.assign({}, info.answers || {}, pick);
-      await setSecret(gh, repo, "SCRIBE_CONFIG", JSON.stringify(buildConfig(merged), null, 2));
-      await setVariable(gh, repo, "ENABLE_DIGEST", "true");
-      await setVariable(gh, repo, ANSWERS_VARIABLE, JSON.stringify(savedAnswers(merged, (info.answers || {}).when || "")));
-      log("✓ Saved your topics (encrypted) and switched the daily digest on. Your email, Kaggle keys and schedule were not touched.");
-      state = { repo: repo, branch: branch, cron: info.cron, updated: false, topics: true };
+      var ts = currentSets(info), tsets = ts.sets, tname = "", chosen;
+      if (action === "switch") {
+        tname = opts.name; chosen = tsets[tname];
+        if (!chosen) { throw new CloudError("That saved set was not found."); }
+      } else {
+        var tbad = topicProblems(a);
+        if (tbad.length) { throw new CloudError(tbad.join(" ")); }
+        var fresh = setOf(a, new Date().toISOString());
+        var dup = Object.keys(tsets).filter(function (n) { return sig(tsets[n]) === sig(fresh); })[0];
+        if (dup) { tname = dup; chosen = tsets[dup]; }
+        else {
+          if (Object.keys(tsets).length >= MAX_SETS) { throw new CloudError("You have " + MAX_SETS + " saved sets already, the most this page keeps."); }
+          tname = uniqueName(opts.name || (action === "activate-new" && !Object.keys(tsets).length ? "Default" : ""), fresh, tsets);
+          tsets[tname] = fresh; chosen = fresh;
+        }
+      }
+      var activeName = ts.active;
+      if (action !== "save-only") {
+        var merged = Object.assign({}, info.answers || {}, chosen);
+        await setSecret(gh, repo, "SCRIBE_CONFIG", JSON.stringify(buildConfig(merged), null, 2));
+        await setVariable(gh, repo, "ENABLE_DIGEST", "true");
+        await setVariable(gh, repo, ANSWERS_VARIABLE, JSON.stringify(savedAnswers(merged, (info.answers || {}).when || "")));
+        activeName = tname;
+        log("✓ “" + tname + "” is now the topic set the daily digest uses (encrypted). Email, Kaggle keys and schedule were not touched.");
+      } else {
+        log("✓ Saved as “" + tname + "”. The topics the daily digest uses were not changed.");
+      }
+      await setVariable(gh, repo, SETS_VARIABLE, JSON.stringify({ active: activeName, sets: tsets }));
+      state = { repo: repo, branch: branch, cron: info.cron, updated: false, topics: true, set: tname,
+                duplicate: !!dup && action !== "switch", active: activeName };
     } else if (info.configured && !update) {
       log("✓ Your configuration is already on GitHub (" + repo + ") - left exactly as it is");
       state = { repo: repo, branch: branch, cron: info.cron, updated: false };
@@ -470,7 +521,7 @@
 
   function setBusy(on) {
     ui.busy = on;
-    ["btn_keys", "btn_next", "btn_start", "btn_full", "btn_run_saved", "btn_connect", "btn_topics", "btn_change"].forEach(function (id) { $(id).disabled = on; });
+    ["btn_keys", "btn_next", "btn_start", "btn_load_set", "btn_use_set", "btn_full", "btn_run_saved", "btn_connect", "btn_topics", "btn_change"].forEach(function (id) { $(id).disabled = on; });
   }
 
   // ---- the token: this tab only, unless "Remember on this device" is ticked ----
@@ -481,12 +532,14 @@
     try {
       sessionStorage.setItem(TOKEN_KEY, token);
       if (remember) { localStorage.setItem(TOKEN_KEY, token); } else { localStorage.removeItem(TOKEN_KEY); }
-    } catch (e) { /* storage blocked: the token then lives only until this page is closed */ }
+      return !remember || localStorage.getItem(TOKEN_KEY) === token;
+    } catch (e) { return false; }       // storage blocked: the token then lives only until this tab is closed
   }
   function forgetToken() {
     try { sessionStorage.removeItem(TOKEN_KEY); localStorage.removeItem(TOKEN_KEY); } catch (e) { /* nothing to do */ }
     $("token").value = ""; $("remember").checked = true;
     show("token_box", true); show("btn_connect", true); show("btn_forget", false);
+    headerUser("");
     ui.info = null; ui.login = "";
     show("who", false); show("saved", false); show("form", false); show("run_box", false);
     say("Your token was removed from this browser.", "ok");
@@ -527,6 +580,8 @@
     var box = $("saved_summary"), a = info.answers || {}, rows = [];
     box.textContent = "";
     var topics = (a.topics || []).concat(a.questions || []);
+    var tsum = currentSets(info);
+    if (tsum.active) { rows.push(["Topic set in use", tsum.active + " (" + Object.keys(tsum.sets).length + " saved)"]); }
     rows.push(["Following", topics.length ? topics.join("; ") : "(see your copy of Scribe on GitHub)"]);
     rows.push(["Runs", a.when || (info.cron ? "cron " + info.cron + " (UTC)" : "on a schedule")]);
     rows.push(["Digest goes to", a.email_to || "the address you saved"]);
@@ -559,12 +614,64 @@
     });
   }
 
+  // ---- header sign-in chip and scroll motion ----
+  function headerUser(login) {
+    show("hdr_signin", !login); show("hdr_user", !!login); show("hdr_signout", !!login);
+    $("hdr_name").textContent = login || ""; $("hdr_avatar").textContent = login ? login.charAt(0) : "?";
+  }
+  $("hdr_signin").onclick = function () {
+    var box = $("connect"); box.scrollIntoView({ behavior: "smooth", block: "center" });
+    var t = $("token"); if (t && !t.closest(".hidden")) { setTimeout(function () { t.focus({ preventScroll: true }); }, 500); }
+  };
+  $("hdr_signout").onclick = function () { forgetToken(); window.scrollTo({ top: 0, behavior: "smooth" }); };
+
+  (function scrollMotion() {
+    var calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    var bar = document.documentElement, head = document.querySelector(".site"), pending = false;
+    function frame() {
+      pending = false;
+      var y = window.scrollY || 0, max = Math.max(1, bar.scrollHeight - window.innerHeight);
+      bar.style.setProperty("--p", Math.min(1, y / max).toFixed(4));
+      if (!calm) { bar.style.setProperty("--sy", String(Math.min(y, 1400))); }
+      if (head) { head.classList.toggle("scrolled", y > 24); }
+    }
+    window.addEventListener("scroll", function () { if (!pending) { pending = true; window.requestAnimationFrame(frame); } }, { passive: true });
+    frame();
+    var items = Array.prototype.slice.call(document.querySelectorAll(".reveal"));
+    if (calm || !("IntersectionObserver" in window)) { items.forEach(function (el) { el.classList.add("in"); }); return; }
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } });
+    }, { threshold: 0.12, rootMargin: "0px 0px -6% 0px" });
+    items.forEach(function (el) { io.observe(el); });
+    // app sections glide in too
+    Array.prototype.forEach.call(document.querySelectorAll("main#app section"), function (el) { el.classList.add("reveal"); io.observe(el); });
+  })();
+
+  function renderSets() {
+    var ts = currentSets(ui.info), names = Object.keys(ts.sets), pick = $("set_pick");
+    pick.textContent = "";
+    names.forEach(function (n) {
+      var o = document.createElement("option");
+      o.value = n; o.textContent = n + (n === ts.active ? "  (in use)" : "");
+      pick.appendChild(o);
+    });
+    if (ts.active && ts.sets[ts.active]) { pick.value = ts.active; }
+    show("sets_box", names.length > 0);
+    $("btn_start").textContent = ui.info && ui.info.configured ? "Save as a new set of topics" : "▶ Save my topics and start a test run";
+  }
+  function loadSetIntoForm(set) {
+    $("topics").value = (set.topics || []).join("\n"); $("questions").value = (set.questions || []).join("\n");
+    $("my_papers").value = (set.my_papers || []).join("\n"); $("use_profile").checked = set.use_profile !== false;
+    $("max_age_days").value = set.max_age_days; $("top_n").value = set.top_n; $("set_name").value = "";
+  }
+
   function showView(name) {
     ui.view = name;
     show("view_setup", name === "setup"); show("view_topics", name === "topics");
     show("saved", false); show("form", true); show("intro", false);
+    if (ui.info) { renderSets(); }
     if (typeof location !== "undefined") { try { history.replaceState(null, "", name === "topics" ? "#topics" : location.pathname); } catch (e) { /* file:// */ } }
-    window.scrollTo(0, 0);
+    var anchor = $("start"); if (anchor && anchor.scrollIntoView) { anchor.scrollIntoView({ behavior: "smooth" }); }
   }
 
   var CHECKS = [["your copy of Scribe", "Your own copy of Scribe on GitHub"],
@@ -594,11 +701,13 @@
     try {
       var gh = new GitHub(token);
       ui.login = await gh.user();
-      keepToken(token, $("remember").checked);
+      var kept = keepToken(token, $("remember").checked);
       $("token").value = "";
       ui.info = await inspect(gh, ui.login);
-      $("who").textContent = "Signed in to GitHub as " + ui.login + ".";
+      $("who").textContent = "Signed in to GitHub as " + ui.login + "." + (kept ? "" : $("remember").checked ?
+        " Your browser would not save the token (private window, or storage blocked), so you will be asked again next time." : "");
       show("who", true); show("token_box", false); show("btn_connect", false); show("btn_forget", true);
+      headerUser(ui.login);
       fillForm(ui.info.answers);
       markSaved(ui.info);
       if (ui.info.configured) {
@@ -656,7 +765,7 @@
       var state = await launch(answers, options, addLog);
       if (state.updated) { $("smtp_password").value = ""; $("kaggle_key").value = ""; }
       ui.info = await inspect(new GitHub(answers.github_token), ui.login || state.repo.split("/")[0]);
-      markSaved(ui.info);
+      markSaved(ui.info); renderSets();
       if (state.asked) { watchRun(state.repo, state.asked); }
     } catch (e) {
       say(e instanceof CloudError ? e.message : "Something went wrong: " + e.message, "bad");
@@ -703,19 +812,64 @@
     setBusy(false);
   };
 
+  async function useSet(name, why) {
+    var replace = true;
+    if (ui.info.configured && !ui.info.answers) {
+      replace = await ask("Use “" + name + "” for the daily digest?",
+        "Your current setup was not made with this page, so this page cannot read it back or keep a copy of it. " +
+        "Switching replaces it with “" + name + "”. Your keys, email and schedule are not touched.",
+        "Yes, switch", "No, keep what is in use");
+    } else {
+      replace = await ask("Use “" + name + "” for the daily digest?",
+        why + " Your other saved sets stay saved and you can switch back any time.", "Yes, use it", "No, keep what is in use");
+    }
+    if (!replace) { return false; }
+    var a = readForm();
+    $("log").textContent = ""; setBusy(true); say("Switching…", "");
+    try {
+      await launch(a, { topicsOnly: true, action: "switch", name: name, replaceConfirmed: true, runNow: false }, addLog);
+      ui.info = await inspect(new GitHub(a.github_token), ui.login);
+      renderSets(); say("Done: the daily digest now uses “" + name + "”.", "ok");
+    } catch (e) { say(e instanceof CloudError ? e.message : "Something went wrong: " + e.message, "bad"); }
+    setBusy(false);
+    return true;
+  }
+
+  $("btn_load_set").onclick = function () {
+    var ts = currentSets(ui.info), set = ts.sets[$("set_pick").value];
+    if (set) { loadSetIntoForm(set); say("Loaded “" + $("set_pick").value + "” into the form. Change it and save to keep the result as a new set.", ""); }
+  };
+  $("btn_use_set").onclick = function () {
+    var name = $("set_pick").value;
+    if (name) { useSet(name, "This switches the daily digest to that set."); }
+  };
+
   $("btn_start").onclick = async function () {
     if (!ui.info) { say("Connect GitHub first (step 1).", "bad"); return; }
     var a = readForm(), bad = topicProblems(a);
     if (bad.length) { say(bad.join(" "), "bad"); return; }
-    var replace = true;
-    if (ui.info.configured && !ui.info.answers) {
-      replace = await ask("Replace your saved topic settings?",
-        "Your setup was not made with this page, so its current topic settings cannot be read. Saving replaces them with " +
-        "the list on this page (plus Scribe's standard search settings). Your keys, email and schedule are not touched.",
-        "Yes, replace them", "No, leave everything as it is");
-      if (!replace) { return; }
+    var name = $("set_name").value.trim();
+    if (!ui.info.configured) {                                     // first time: this becomes the default set, in use
+      await run({ topicsOnly: true, action: "activate-new", name: name || "Default", replaceConfirmed: true, smoke: true });
+      return;
     }
-    await run({ topicsOnly: true, replaceConfirmed: replace, smoke: true });
+    var ts = currentSets(ui.info), active = ts.sets[ts.active], fresh = setOf(a, "");
+    if (active && sig(active) === sig(fresh)) {
+      say("These are the same topics as “" + ts.active + "”, which is already in use. Nothing to save.", "ok"); return;
+    }
+    $("log").textContent = ""; setBusy(true); say("Saving as a new set…", "");
+    var saved = null;
+    try {
+      saved = await launch(a, { topicsOnly: true, action: "save-only", name: name, runNow: false }, addLog);
+      ui.info = await inspect(new GitHub(a.github_token), ui.login);
+      renderSets(); $("set_name").value = "";
+      say(saved.duplicate ? "You already have this exact set, saved as “" + saved.set + "”. Nothing new to save." :
+          "Saved as “" + saved.set + "”. What the daily digest uses did not change.", "ok");
+    } catch (e) { say(e instanceof CloudError ? e.message : "Something went wrong: " + e.message, "bad"); }
+    setBusy(false);
+    if (saved && saved.set && saved.set !== ts.active) {
+      await useSet(saved.set, "Until you do, the daily digest keeps using “" + (ts.active || "your current setup") + "”.");
+    }
   };
 
   // ---- load topics / papers from a file (read in the browser, never sent anywhere) ----

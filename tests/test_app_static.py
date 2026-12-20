@@ -391,7 +391,7 @@ def test_topics_only_update_touches_nothing_but_the_topics():
     OUT.noConfirmWrites = gh2.log.filter(function (l) { return /^(PUT|POST|PATCH)/.test(l); });
     """))
     assert out["sealed"] == ["SCRIBE_CONFIG"] and out["wfPut"] is None
-    assert [x for x in out["log"] if x.startswith(("POST", "DELETE"))] == []
+    assert [x for x in out["log"] if x.startswith(("POST", "DELETE"))] == ["POST /repos/alice/scribe/actions/variables"]
     assert out["cfg"]["topics"] == [{"topic": "quantum error correction"}]
     assert out["cfg"]["profile"]["my_papers"] == ["10.1000/abc123"]
     saved = json.loads(out["vars"]["SCRIBE_ANSWERS"])
@@ -427,3 +427,38 @@ def test_two_page_flow_accounts_first_then_topics():
     assert out["afterTopics"]["enable"] == "true" and out["afterTopics"]["dispatched"]["inputs"]["smoke_test"] == "true"
     assert out["answers"]["topics"] == ["quantum error correction", "LLM agents for software engineering"]
     assert out["answers"]["email_to"] == "me@example.com, you@example.com"
+
+
+@needs_browser
+def test_topic_changes_are_saved_as_new_sets_and_never_replace_or_delete():
+    out = run_in_browser(_fake_github_body(r"""
+    var gh = makeGitHub(true); window.fetch = gh.fetch;
+    gh.vars.SCRIBE_ANSWERS = JSON.stringify({topics: ['precision oncology'], questions: [], my_papers: [], use_profile: true,
+      max_age_days: 3, top_n: 3, email_to: 'me@example.com', email_from: 'me@gmail.com', kaggle_username: 'alice',
+      run_time: '09:00', timezone: 'Asia/Kolkata', run_days: ['mon'], when: 'Mon 09:00'});
+    var mk = function (t) { return {github_token: 'tok123', topics: t, questions: [], my_papers: [], use_profile: true, max_age_days: 3, top_n: 3}; };
+    var quiet = function () {};
+    // 1. a different list is saved as a new set: the secret and the default set are untouched
+    var s1 = await ScribeApp.launch(mk(['quantum error correction']), {topicsOnly: true, action: 'save-only', name: 'Quantum'}, quiet);
+    OUT.sealedAfterSave = Object.keys(gh.sealed);
+    OUT.sets1 = JSON.parse(gh.vars.SCRIBE_TOPIC_SETS);
+    // 2. the same name again never overwrites: it gets a number
+    var s2 = await ScribeApp.launch(mk(['LLM agents']), {topicsOnly: true, action: 'save-only', name: 'Quantum'}, quiet);
+    OUT.names2 = Object.keys(JSON.parse(gh.vars.SCRIBE_TOPIC_SETS).sets);
+    // 3. the same topics again are not saved twice
+    var s3 = await ScribeApp.launch(mk(['quantum error correction']), {topicsOnly: true, action: 'save-only'}, quiet);
+    OUT.dup = [s3.duplicate, s3.set, Object.keys(JSON.parse(gh.vars.SCRIBE_TOPIC_SETS).sets).length];
+    // 4. switching uses a saved set; every set stays
+    var s4 = await ScribeApp.launch(mk([]), {topicsOnly: true, action: 'switch', name: 'Quantum'}, quiet);
+    OUT.afterSwitch = JSON.parse(gh.vars.SCRIBE_TOPIC_SETS).active;
+    OUT.cfg = JSON.parse(gh.sealed.SCRIBE_CONFIG.slice(7, -1)).topics;
+    OUT.names4 = Object.keys(JSON.parse(gh.vars.SCRIBE_TOPIC_SETS).sets);
+    OUT.deletes = gh.log.filter(function (l) { return l.indexOf('DELETE') === 0; });
+    """))
+    assert out["sealedAfterSave"] == []                                 # saving never touches the config in use
+    assert out["sets1"]["active"] == "Default" and sorted(out["sets1"]["sets"]) == ["Default", "Quantum"]
+    assert out["sets1"]["sets"]["Default"]["topics"] == ["precision oncology"]
+    assert out["names2"] == ["Default", "Quantum", "Quantum (2)"]
+    assert out["dup"] == [True, "Quantum", 3]
+    assert out["afterSwitch"] == "Quantum" and out["cfg"] == [{"topic": "quantum error correction"}]
+    assert out["names4"] == ["Default", "Quantum", "Quantum (2)"] and out["deletes"] == []
