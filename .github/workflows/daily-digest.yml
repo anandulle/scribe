@@ -61,7 +61,7 @@ jobs:
           fi
           if [ "${KAGGLE_KEY#KGAT_}" != "$KAGGLE_KEY" ]; then export KAGGLE_API_TOKEN="$KAGGLE_KEY"; fi
           kaggle datasets list --mine --page-size 1 >/dev/null \
-            || { echo "Kaggle rejected the login. Check the KAGGLE_USERNAME and KAGGLE_KEY secrets."; exit 1; }
+            || { echo "Kaggle rejected the login. Check the KAGGLE_USERNAME and KAGGLE_KEY values saved in GitHub."; exit 1; }
           echo "Kaggle login works"
 
       - name: Load saved state (papers already seen)
