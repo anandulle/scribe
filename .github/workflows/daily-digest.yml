@@ -4,7 +4,8 @@ name: daily-digest
 #   1. upload config + "already seen" database + a job file to a PRIVATE Kaggle dataset
 #   2. run deploy/kaggle_run.py on a Kaggle GPU (vLLM + Qwen3-30B-A3B on T4 x2, then the normal `scribe run`)
 #   3. download the result and send the email from here (Gmail password stays in GitHub)
-#   4. only after the email went out, save the updated database on the `state` branch
+#   4. only after the email went out: a copy for Research Runner (private research-results repo), and the
+#      updated database on the `state` branch
 on:
   schedule:
     - cron: "30 3 * * 1-5"      # Mon–Fri 03:30 UTC = 09:00 IST (GitHub cron is always UTC)
@@ -183,6 +184,12 @@ jobs:
           SCRIBE_EMAIL_TO: ${{ secrets.SCRIBE_EMAIL_TO }}
           SCRIBE_EMAIL_FROM: ${{ secrets.SCRIBE_EMAIL_FROM }}
         run: python deploy/send_digest.py out
+
+      - name: Save to Research Runner (private research-results repo)
+        env:
+          RESULTS_DEPLOY_KEY: ${{ secrets.RESULTS_DEPLOY_KEY }}   # writes to the private research-results only
+          SMOKE: ${{ inputs.smoke_test == true && inputs.resend_last != true }}
+        run: python deploy/save_result.py out
 
       - name: Save state (only after the email succeeded)
         if: ${{ inputs.smoke_test != true && inputs.resend_last != true }}

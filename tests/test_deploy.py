@@ -478,3 +478,66 @@ def test_send_digest_does_not_retry_a_wrong_password(tmp_path, monkeypatch):
         raise DeliveryError("Email login failed — check the app password in .env.")
     monkeypatch.setattr(send_digest, "send_smtp", wrong)
     assert send_digest.main(_out(tmp_path)) == 1 and ports == [465]
+
+
+# ---- save_result: the digest copied to the private research-results repo (Research Runner) ----------------
+
+save_result = _load("save_result")
+
+
+def _bare_results(tmp_path):
+    import subprocess
+    bare = tmp_path / "results.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
+    seed = tmp_path / "seed"
+    subprocess.run(["git", "clone", "-q", str(bare), str(seed)], check=True, capture_output=True)
+    (seed / "README.md").write_text("results")
+    for a in (["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"],
+              ["push", "-q", "origin", "HEAD:main"]):
+        subprocess.run(["git", "-C", str(seed), *a], check=True, capture_output=True)
+    return bare
+
+
+def _sent_out(tmp_path):
+    out = _out(tmp_path)
+    day = out / "digests" / "2026" / "12" / "daily-digest-2026-12-07"
+    day.mkdir(parents=True)
+    (day / "README.md").write_text("# Top papers")
+    (day / "precision-oncology.md").write_text("# every paper ranked")
+    (day / "digest.html").write_text("<p>card</p>")
+    return out
+
+
+def test_saved_digest_holds_the_email_the_ranked_lists_and_meta(tmp_path):
+    folder = save_result.result_folder(_sent_out(tmp_path), tmp_path / "dest", smoke=False)
+    assert sorted(p.name for p in folder.iterdir()) == ["README.md", "d.zip", "email.html", "meta.json",
+                                                        "precision-oncology.md"]
+    meta = json.loads((folder / "meta.json").read_text())
+    assert meta["day"] == "daily-digest-2026-12-07" and meta["smoke"] is False and meta["project"] == "scribe"
+    (tmp_path / "x").mkdir()
+    assert save_result.result_folder(_out(tmp_path / "x", email=False), tmp_path / "d2", False) is None
+
+
+def test_digest_is_pushed_and_saving_never_fails_the_run(tmp_path, monkeypatch, capsys):
+    bare = _bare_results(tmp_path)
+    monkeypatch.setattr(save_result, "RESULTS_REPO", str(bare))
+    monkeypatch.setenv("RESULTS_DEPLOY_KEY", "dummy")
+    monkeypatch.setenv("SMOKE", "true")
+    out = _sent_out(tmp_path)
+    assert save_result.main(out) == 0 and save_result.main(out) == 0          # twice: the second is a no-op
+    import subprocess
+    files = subprocess.run(["git", "--git-dir", str(bare), "ls-tree", "-r", "--name-only", "main", "scribe"],
+                           capture_output=True, text=True, check=True).stdout.split()
+    assert "scribe/daily-digest-2026-12-07-smoke/email.html" in files
+    monkeypatch.setattr(save_result, "RESULTS_REPO", str(tmp_path / "missing.git"))
+    assert save_result.main(out) == 0                                         # cannot push: still exit 0
+    assert "the email went out" in capsys.readouterr().out
+    monkeypatch.delenv("RESULTS_DEPLOY_KEY")
+    assert save_result.main(out) == 0
+
+
+def test_digest_is_saved_only_after_the_email_and_before_the_state():
+    names = [s.get("name", "") for s in STEPS]
+    i = names.index("Save to Research Runner (private research-results repo)")
+    assert names.index("Email the digest") < i < names.index("Save state (only after the email succeeded)")
+    assert "secrets." not in STEPS[i]["run"]
