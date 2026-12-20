@@ -31,7 +31,6 @@ import urllib.request
 from pathlib import Path
 
 TOKEN = "__TOKEN__"                    # replaced per run by the workflow
-REPO = "https://github.com/anandulle/scribe.git"
 INPUT = Path(os.environ.get("SCRIBE_INPUT", "/kaggle/input"))
 WORK = Path(os.environ.get("SCRIBE_WORKING", "/kaggle/working"))
 RUN = Path(os.environ.get("SCRIBE_RUN", "/tmp/scribe-run"))     # Scribe's root: configs/, data/, digests/
@@ -274,7 +273,7 @@ def run_scribe(limit_minutes: float) -> int:
 
 def install(job: dict) -> None:
     if not SRC.exists():
-        subprocess.run(["git", "clone", REPO, str(SRC)], check=True)
+        subprocess.run(["git", "clone", job["repo"], str(SRC)], check=True)   # this repository (set by the workflow)
     if job.get("sha"):
         subprocess.run(["git", "-C", str(SRC), "checkout", "-q", job["sha"]], check=True)
     found = find_cache("wheels")

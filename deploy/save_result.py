@@ -1,20 +1,20 @@
 """
-save_result.py — after the email went out, save the day's digest to the PRIVATE repository
-anandulle/research-results, where Research Runner shows it (runs in GitHub Actions).
+save_result.py - everything Scribe keeps in your PRIVATE results repository (runs in GitHub Actions).
 
-    python deploy/save_result.py out/
+    python deploy/save_result.py out/                  save today's digest: scribe/daily-digest-<day>[-smoke]/
+    python deploy/save_result.py --load-state state/   the seen-papers history -> state/data/ (before the run)
+    python deploy/save_result.py --save-state out/     out/data/ -> the history (after the digest was delivered)
 
-Writes scribe/daily-digest-YYYY-MM-DD[-smoke]/ with:
-    email.html    the email exactly as sent (card layout)
-    *.md          the day's folder: README (top papers) and every new paper ranked, per topic
-    <zip>         the same folder zipped (what the email attaches)
-    meta.json     date, subject, smoke test or not
+The repository is $RESULTS_REPO (owner/name; default <owner>/research-results), written with the deploy key in
+$RESULTS_DEPLOY_KEY, which can reach that one repository only. Nothing generated is ever put in a public place:
+the digest and the history (paper titles, summaries, your topics' searches) live only there.
 
-Uses the deploy key in $RESULTS_DEPLOY_KEY (it can write to that one repository only). Without it, or if
-anything fails, it only says so: the email already went out, so the digest is never lost.
-Exit code is always 0 (saving to the website must not stop the seen-papers database from being saved).
+A saved digest is locked and announced by that repository's publisher (a link and a one-time code by email), so
+the digest is emailed from here only if saving fails: $GITHUB_OUTPUT gets saved=true|false for the next step.
 """
 
+import argparse
+import contextlib
 import json
 import os
 import shutil
@@ -24,11 +24,60 @@ import tempfile
 import time
 from pathlib import Path
 
-RESULTS_REPO = "git@github.com:anandulle/research-results.git"
+RESULTS_REPO = None          # tests point this at a local repository
+STATE = "state/scribe/data"  # the seen-papers history, inside the results repository
 
+
+def results_url() -> str:
+    if RESULTS_REPO:
+        return RESULTS_REPO
+    repo = os.environ.get("RESULTS_REPO") or f"{os.environ.get('GITHUB_REPOSITORY_OWNER', '')}/research-results"
+    return f"git@github.com:{repo}.git"
+
+
+@contextlib.contextmanager
+def checkout(key: str):
+    """A fresh shallow clone of the results repository, and a git() for it."""
+    with tempfile.TemporaryDirectory() as tmp:
+        env = dict(os.environ)
+        if key.strip():
+            key_file = Path(tmp) / "key"
+            key_file.write_text(key.strip() + "\n", encoding="utf-8")
+            key_file.chmod(0o600)
+            env["GIT_SSH_COMMAND"] = (f"ssh -i {key_file} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new "
+                                      "-o UserKnownHostsFile=/dev/null")
+        repo = Path(tmp) / "repo"
+
+        def git(*a, check=True):
+            return subprocess.run(["git", "-C", str(repo), *a], env=env, check=check, capture_output=True, text=True)
+        subprocess.run(["git", "clone", "-q", "--depth", "1", results_url(), str(repo)], env=env, check=True,
+                       capture_output=True, text=True)
+        git("config", "user.name", "research-bot")
+        git("config", "user.email", "research-bot@users.noreply.github.com")
+        yield repo, git
+
+
+def commit_and_push(git, paths: list[str], message: str, attempts: int = 3) -> bool:
+    """True if pushed, False if there was nothing to commit."""
+    git("add", "-A", *paths)
+    if git("diff", "--cached", "--quiet", check=False).returncode == 0:
+        return False
+    git("commit", "-q", "-m", message)
+    for i in range(attempts):
+        if git("push", "-q", "origin", "HEAD", check=False).returncode == 0:
+            return True
+        if i + 1 < attempts:                          # someone else pushed first: replay on top and retry
+            time.sleep(3 * (i + 1))
+            if git("pull", "-q", "--rebase", "origin", "HEAD", check=False).returncode != 0:
+                git("rebase", "--abort", check=False)
+                break
+    raise RuntimeError("could not push to the results repository")
+
+
+# ---- the digest -------------------------------------------------------------------------------------------
 
 def result_folder(out: Path, dest: Path, smoke: bool) -> Path | None:
-    """The day's digest as Research Runner shows it, or None when nothing was sent (no new papers)."""
+    """The day's digest as it is kept, or None when nothing was sent (no new papers)."""
     email_file = out / "email.json"
     if not email_file.is_file():
         return None
@@ -46,8 +95,8 @@ def result_folder(out: Path, dest: Path, smoke: bool) -> Path | None:
         shutil.copy(out / mail["zip"], dest / mail["zip"])
     (dest / "meta.json").write_text(json.dumps({
         "project": "scribe", "subject": mail.get("subject", ""), "smoke": smoke, "status": "done",
-        "day": day.name if day else "", "finished": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())},
-        indent=1), encoding="utf-8")
+        "run_id": os.environ.get("GITHUB_RUN_ID", ""), "day": day.name if day else "",
+        "finished": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, indent=1), encoding="utf-8")
     return dest
 
 
@@ -59,66 +108,93 @@ def _same_digest(saved: Path, new: Path) -> bool:
         return False
 
 
-def save(folder: Path, where: str, key: str, message: str, attempts: int = 3) -> None:
-    """Push folder to <where> in research-results (rebase and retry: EnGuru-lite may push at the same time)."""
-    with tempfile.TemporaryDirectory() as tmp:
-        key_file = Path(tmp) / "key"
-        key_file.write_text(key.strip() + "\n", encoding="utf-8")
-        key_file.chmod(0o600)
-        env = {**os.environ, "GIT_SSH_COMMAND": f"ssh -i {key_file} -o IdentitiesOnly=yes "
-                                                "-o StrictHostKeyChecking=accept-new -o UserKnownHostsFile=/dev/null"}
-        repo = Path(tmp) / "repo"
-
-        def git(*a, check=True):
-            return subprocess.run(["git", "-C", str(repo), *a], env=env, check=check, capture_output=True, text=True)
-        subprocess.run(["git", "clone", "-q", "--depth", "1", RESULTS_REPO, str(repo)], env=env, check=True,
-                       capture_output=True, text=True)
-        git("config", "user.name", "research-bot")
-        git("config", "user.email", "research-bot@users.noreply.github.com")
-        target = repo / where
-        n = 2
-        while target.exists() and not _same_digest(target, folder):   # another run of the same day: keep both
-            target = repo / f"{where}-{n}"
-            n += 1
+def save(folder: Path, where: str, key: str, message: str) -> str:
+    """Save folder at <where> (a second digest of the same day gets -2, -3 ...); returns where it went."""
+    with checkout(key) as (repo, git):
+        target, n = repo / where, 2
+        while target.exists() and not _same_digest(target, folder):
+            target, n = repo / f"{where}-{n}", n + 1
         where = target.relative_to(repo).as_posix()
         shutil.rmtree(target, ignore_errors=True)
         shutil.copytree(folder, target)
-        git("add", "-A", where)
-        if git("diff", "--cached", "--quiet", check=False).returncode == 0:
-            return                                    # identical to what is saved already
-        git("commit", "-q", "-m", message)
-        for i in range(attempts):
-            if git("push", "-q", "origin", "HEAD", check=False).returncode == 0:
-                return
-            if i + 1 < attempts:                      # someone else pushed first: replay on top and retry
-                time.sleep(3 * (i + 1))
-                if git("pull", "-q", "--rebase", "origin", "HEAD", check=False).returncode != 0:
-                    git("rebase", "--abort", check=False)
-                    break
-        raise RuntimeError("could not push to research-results")
+        commit_and_push(git, [where], message)
+    return where
 
 
-def main(out: Path) -> int:
-    key = os.environ.get("RESULTS_DEPLOY_KEY", "")
-    if not key.strip():
-        print("No RESULTS_DEPLOY_KEY: not saved to Research Runner (the email went out).")
-        return 0
+def save_digest(out: Path, key: str) -> bool:
     smoke = os.environ.get("SMOKE", "") == "true"
     with tempfile.TemporaryDirectory() as tmp:
         folder = result_folder(out, Path(tmp) / "digest", smoke)
         if folder is None:
-            print("Nothing was sent today (no new papers): nothing to save.")
-            return 0
+            print("No new papers today: nothing to save or send.")
+            return True                                # nothing to deliver is not a failure
         day = json.loads((folder / "meta.json").read_text(encoding="utf-8"))["day"] or time.strftime("daily-digest-%Y-%m-%d")
-        name = day + ("-smoke" if smoke else "")
-        try:
-            save(folder, f"scribe/{name}", key, f"scribe: {name}")
-        except Exception as exc:  # noqa: BLE001 - the email is the delivery; this is a copy
-            print(f"Could not save to research-results ({type(exc).__name__}); the email went out.")
-            return 0
-    print(f"Saved to research-results: scribe/{name} (Research Runner → Results)")
+        where = save(folder, f"scribe/{day}{'-smoke' if smoke else ''}", key, "scribe: digest")
+    print(f"Saved the digest ({where}); the publisher emails the link and code.")
+    return True
+
+
+# ---- the seen-papers history ------------------------------------------------------------------------------
+
+def load_state(dest: Path, key: str) -> int:
+    """Copy the saved history into dest/data (an empty start if there is none yet)."""
+    (dest / "data").mkdir(parents=True, exist_ok=True)
+    with checkout(key) as (repo, _git):
+        src = repo / STATE
+        files = [f for f in src.glob("*") if f.is_file()] if src.is_dir() else []
+        for f in files:
+            shutil.copy(f, dest / "data" / f.name)
+    print(f"Loaded the seen-papers history ({len(files)} files)." if files else "No history yet: a fresh start.")
+    return 0
+
+
+def save_state(out: Path, key: str) -> int:
+    files = [f for f in (out / "data").glob("*") if f.is_file() and f.suffix != ".log"] if (out / "data").is_dir() else []
+    if not files:
+        print("No history to save.")
+        return 0
+    with checkout(key) as (repo, git):
+        shutil.rmtree(repo / STATE, ignore_errors=True)
+        (repo / STATE).mkdir(parents=True)
+        for f in files:
+            shutil.copy(f, repo / STATE / f.name)
+        commit_and_push(git, [STATE], "scribe: seen-papers history")
+    print(f"Saved the seen-papers history ({len(files)} files).")
+    return 0
+
+
+# ---- the command -------------------------------------------------------------------------------------------
+
+def _output(name: str, value: str) -> None:
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as f:
+            f.write(f"{name}={value}\n")
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("folder", type=Path)
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--load-state", action="store_true")
+    mode.add_argument("--save-state", action="store_true")
+    args = ap.parse_args(argv)
+    key = os.environ.get("RESULTS_DEPLOY_KEY", "")
+    if not key.strip() and not RESULTS_REPO:
+        print("No RESULTS_DEPLOY_KEY: nothing kept in the results repository.", file=sys.stderr)
+        _output("saved", "false")
+        return 1 if (args.load_state or args.save_state) else 0
+    if args.load_state:
+        return load_state(args.folder, key)
+    if args.save_state:
+        return save_state(args.folder, key)
+    try:
+        saved = save_digest(args.folder, key)
+    except Exception as exc:  # noqa: BLE001 - the next step emails the digest instead
+        print(f"Could not save the digest ({type(exc).__name__}); it will be emailed instead.")
+        saved = False
+    _output("saved", "true" if saved else "false")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main(Path(sys.argv[1] if len(sys.argv) > 1 else "out")))
+    sys.exit(main())

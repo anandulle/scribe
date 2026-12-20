@@ -1,11 +1,12 @@
 name: daily-digest
 
 # GitHub Actions is only the scheduler + the courier:
-#   1. upload config + "already seen" database + a job file to a PRIVATE Kaggle dataset
+#   1. upload config + "already seen" history + a job file to a PRIVATE Kaggle dataset
 #   2. run deploy/kaggle_run.py on a Kaggle GPU (vLLM + Qwen3-30B-A3B on T4 x2, then the normal `scribe run`)
-#   3. download the result and send the email from here (Gmail password stays in GitHub)
-#   4. only after the email went out: a copy for Research Runner (private research-results repo), and the
-#      updated database on the `state` branch
+#   3. save the digest in your PRIVATE results repository, whose publisher locks it and emails you a link and a
+#      one-time code (if saving fails, the digest itself is emailed from here)
+#   4. only after that, save the updated history there too. Nothing generated is ever kept in this public repo,
+#      and this public log shows no topic, paper or file name.
 on:
   schedule:
     - cron: "30 3 * * 1-5"      # Mon–Fri 03:30 UTC = 09:00 IST (GitHub cron is always UTC)
@@ -25,7 +26,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write               # needed to update the `state` branch
+  contents: read                # everything generated goes to the private results repository, never here
 
 jobs:
   digest:
@@ -74,14 +75,12 @@ jobs:
           fi
           echo "Kaggle login works"
 
-      - name: Load saved state (papers already seen)
-        run: |
-          mkdir -p state
-          if git ls-remote --exit-code --heads origin state >/dev/null 2>&1; then
-            git fetch --depth 1 origin state
-            git archive FETCH_HEAD | tar -x -C state
-          fi
-          ls -la state/data 2>/dev/null || echo "no saved state yet (first run)"
+      - name: Load the seen-papers history (private results repository)
+        if: ${{ inputs.resend_last != true }}
+        env:
+          RESULTS_DEPLOY_KEY: ${{ secrets.RESULTS_DEPLOY_KEY }}
+          RESULTS_REPO: ${{ vars.RESULTS_REPO }}
+        run: python deploy/save_result.py --load-state state
 
       - name: Upload config + state + job to the private Kaggle dataset
         if: ${{ inputs.resend_last != true }}
@@ -101,7 +100,8 @@ jobs:
           json.dump({"title": "scribe-state", "id": f"{u}/scribe-state",
                      "licenses": [{"name": "CC0-1.0"}]}, open("ds/dataset-metadata.json", "w"))
           json.dump({"token": "$TOKEN", "sha": os.environ["GITHUB_SHA"],
-                     "vllm_version": os.environ["VLLM_VERSION"], "max_minutes": $MAXMIN},
+                     "vllm_version": os.environ["VLLM_VERSION"], "max_minutes": $MAXMIN,
+                     "repo": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}.git"},
                     open("ds/job.json", "w"))
           PY
           # Version number before the upload (0 = the dataset does not exist yet).
@@ -110,9 +110,9 @@ jobs:
                    2>/dev/null || echo 0)
           echo "dataset version before: $before"
           if [ "$before" -gt 0 ]; then
-            kaggle datasets version -p ds -t -d -m "job $TOKEN"
+            kaggle datasets version -p ds -t -d -q -m "job $TOKEN"   # -q: no file names in this public log
           else
-            kaggle datasets create -p ds -t       # private by default; -t = no CSV conversion
+            kaggle datasets create -p ds -t -q    # private by default; -t = no CSV conversion
           fi
           # The notebook must get THIS version, not the previous one: wait for the number to go up.
           for i in $(seq 1 90); do
@@ -172,18 +172,25 @@ jobs:
           done
           [ "${done_:-}" = 1 ] || { echo "Kaggle did not finish within the time limit"; exit 1; }
           mkdir -p out
-          kaggle kernels output "$KAGGLE_USERNAME/scribe-run" -p out -o
-          ls -R out | head -50
-          [ -f out/vllm.log.txt ] && tail -n 20 out/vllm.log.txt || true
+          kaggle kernels output "$KAGGLE_USERNAME/scribe-run" -p out -o -q   # -q: no file names in this public log
 
       - name: Fetch the last Kaggle result (no GPU)
         if: ${{ inputs.resend_last == true }}
         run: |
           mkdir -p out
-          kaggle kernels output "$KAGGLE_USERNAME/scribe-run" -p out -o
-          ls out
+          kaggle kernels output "$KAGGLE_USERNAME/scribe-run" -p out -o -q
 
-      - name: Email the digest
+      - name: Save the digest (private results repository; it is locked there and you get a link + code)
+        id: save
+        if: ${{ inputs.resend_last != true }}
+        env:
+          RESULTS_DEPLOY_KEY: ${{ secrets.RESULTS_DEPLOY_KEY }}
+          RESULTS_REPO: ${{ vars.RESULTS_REPO }}
+          SMOKE: ${{ inputs.smoke_test == true }}
+        run: python deploy/save_result.py out
+
+      - name: Email the digest (only if it could not be saved, or when you asked for a re-send)
+        if: ${{ inputs.resend_last == true || steps.save.outputs.saved != 'true' }}
         env:
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           SCRIBE_EMAIL_TO: ${{ secrets.SCRIBE_EMAIL_TO }}
@@ -191,25 +198,9 @@ jobs:
           RESEND: ${{ inputs.resend_last }}
         run: python deploy/send_digest.py out
 
-      - name: Save to Research Runner (private research-results repo)
-        if: ${{ inputs.resend_last != true }}   # a re-send is not a new digest
-        env:
-          RESULTS_DEPLOY_KEY: ${{ secrets.RESULTS_DEPLOY_KEY }}   # writes to the private research-results only
-          SMOKE: ${{ inputs.smoke_test == true && inputs.resend_last != true }}
-        run: python deploy/save_result.py out
-
-      - name: Save state (only after the email succeeded)
+      - name: Save the seen-papers history (only after the digest was delivered)
         if: ${{ inputs.smoke_test != true && inputs.resend_last != true }}
         env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          [ -d out/data ] || { echo "no data to save"; exit 0; }
-          rm -rf newstate && mkdir -p newstate/data
-          cp out/data/* newstate/data/ 2>/dev/null || true
-          cd newstate
-          git init -q -b state
-          git config user.name  "scribe-bot"
-          git config user.email "scribe-bot@users.noreply.github.com"
-          git add data
-          git commit -q -m "state $(date -u +%F)"
-          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" state
+          RESULTS_DEPLOY_KEY: ${{ secrets.RESULTS_DEPLOY_KEY }}
+          RESULTS_REPO: ${{ vars.RESULTS_REPO }}
+        run: python deploy/save_result.py --save-state out

@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import re
 from pathlib import Path
 
 import pytest
@@ -263,11 +264,6 @@ def test_workflow_is_off_until_enabled_and_never_runs_on_pull_requests():
     assert set(WORKFLOW[True]) == {"schedule", "workflow_dispatch"}    # YAML reads `on:` as True
 
 
-def test_workflow_sends_email_before_saving_state():
-    assert _step("Email the digest") < _step("Save state")
-    assert "smoke_test" in STEPS[_step("Save state")]["if"]            # a smoke test saves nothing
-
-
 def test_workflow_never_pastes_a_secret_into_a_shell_command():
     for step in STEPS:
         assert "secrets." not in step.get("run", ""), step.get("name")
@@ -447,14 +443,6 @@ def test_daily_run_attaches_only_finished_caches():
     assert '"kernel_sources": os.environ["CACHES"].split()' in run
 
 
-def test_resend_only_uses_no_gpu_and_saves_nothing():
-    for name in ("Upload config", "Run Scribe on Kaggle"):
-        assert "inputs.resend_last != true" in STEPS[_step(name)]["if"]
-    assert "inputs.resend_last == true" in STEPS[_step("Fetch the last Kaggle result")]["if"]
-    save = STEPS[_step("Save state")]["if"]
-    assert "inputs.smoke_test != true" in save and "inputs.resend_last != true" in save
-
-
 def test_send_digest_tries_587_when_gmail_drops_465(tmp_path, monkeypatch):
     ports = []
 
@@ -518,31 +506,6 @@ def test_saved_digest_holds_the_email_the_ranked_lists_and_meta(tmp_path):
     assert save_result.result_folder(_out(tmp_path / "x", email=False), tmp_path / "d2", False) is None
 
 
-def test_digest_is_pushed_and_saving_never_fails_the_run(tmp_path, monkeypatch, capsys):
-    bare = _bare_results(tmp_path)
-    monkeypatch.setattr(save_result, "RESULTS_REPO", str(bare))
-    monkeypatch.setenv("RESULTS_DEPLOY_KEY", "dummy")
-    monkeypatch.setenv("SMOKE", "true")
-    out = _sent_out(tmp_path)
-    assert save_result.main(out) == 0 and save_result.main(out) == 0          # twice: the second is a no-op
-    import subprocess
-    files = subprocess.run(["git", "--git-dir", str(bare), "ls-tree", "-r", "--name-only", "main", "scribe"],
-                           capture_output=True, text=True, check=True).stdout.split()
-    assert "scribe/daily-digest-2026-12-07-smoke/email.html" in files
-    monkeypatch.setattr(save_result, "RESULTS_REPO", str(tmp_path / "missing.git"))
-    assert save_result.main(out) == 0                                         # cannot push: still exit 0
-    assert "the email went out" in capsys.readouterr().out
-    monkeypatch.delenv("RESULTS_DEPLOY_KEY")
-    assert save_result.main(out) == 0
-
-
-def test_digest_is_saved_only_after_the_email_and_before_the_state():
-    names = [s.get("name", "") for s in STEPS]
-    i = names.index("Save to Research Runner (private research-results repo)")
-    assert names.index("Email the digest") < i < names.index("Save state (only after the email succeeded)")
-    assert "secrets." not in STEPS[i]["run"]
-
-
 def test_a_stale_kaggle_output_is_never_sent_as_todays(tmp_path, monkeypatch):
     """Kaggle can refuse a push (exit 0) and the old output is downloaded: its token gives it away."""
     out = _out(tmp_path)
@@ -556,18 +519,84 @@ def test_a_stale_kaggle_output_is_never_sent_as_todays(tmp_path, monkeypatch):
     assert send_digest.main(out) == 0
 
 
-def test_a_second_digest_on_the_same_day_keeps_its_own_folder(tmp_path, monkeypatch):
+# ---- nothing generated in public; the digest is saved first, emailed only as a fallback ------------------
+
+def _names():
+    return [st.get("name", "") for st in STEPS]
+
+
+def test_digest_is_saved_first_emailed_only_as_a_fallback_and_history_saved_last():
+    names = _names()
+    save = next(i for i, n in enumerate(names) if n.startswith("Save the digest"))
+    email = next(i for i, n in enumerate(names) if n.startswith("Email the digest"))
+    state = next(i for i, n in enumerate(names) if n.startswith("Save the seen-papers history"))
+    assert save < email < state
+    assert STEPS[save]["id"] == "save"
+    assert "steps.save.outputs.saved != 'true'" in STEPS[email]["if"] and "inputs.resend_last == true" in STEPS[email]["if"]
+    assert "inputs.smoke_test != true" in STEPS[state]["if"] and "inputs.resend_last != true" in STEPS[state]["if"]
+
+
+def test_nothing_generated_is_kept_or_listed_in_the_public_repository():
+    assert WORKFLOW["permissions"]["contents"] == "read"               # no state branch here any more
+    text = (DEPLOY.parent / ".github" / "workflows" / "daily-digest.yml").read_text(encoding="utf-8")
+    assert "git push" not in text and "ls -R" not in text and "ls -la" not in text and "tail -n" not in text
+    for line in text.splitlines():                                     # Kaggle's CLI lists file names unless -q
+        if re.search(r"kaggle (kernels output|datasets (version|create))", line):
+            assert " -q" in line, line
+
+
+def test_resend_uses_no_gpu_and_saves_nothing():
+    for prefix in ("Upload config", "Run Scribe on Kaggle", "Save the digest", "Load the seen-papers history"):
+        assert "inputs.resend_last != true" in STEPS[_step(prefix)]["if"]
+    assert "inputs.resend_last == true" in STEPS[_step("Fetch the last Kaggle result")]["if"]
+
+
+def _bare(tmp_path):
     import subprocess
-    bare = _bare_results(tmp_path)
+    bare = tmp_path / "results.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
+    seed = tmp_path / "seed"
+    subprocess.run(["git", "clone", "-q", str(bare), str(seed)], check=True, capture_output=True)
+    (seed / "README.md").write_text("results")
+    for a in (["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"],
+              ["push", "-q", "origin", "HEAD:main"]):
+        subprocess.run(["git", "-C", str(seed), *a], check=True, capture_output=True)
+    return bare
+
+
+def _ls(bare, path):
+    import subprocess
+    return subprocess.run(["git", "--git-dir", str(bare), "ls-tree", "-r", "--name-only", "main", path],
+                          capture_output=True, text=True, check=True).stdout.split()
+
+
+def test_digest_save_reports_its_outcome_and_a_second_digest_of_the_day_keeps_its_own_folder(tmp_path, monkeypatch):
+    bare = _bare(tmp_path)
     monkeypatch.setattr(save_result, "RESULTS_REPO", str(bare))
-    monkeypatch.setenv("RESULTS_DEPLOY_KEY", "dummy")
     monkeypatch.delenv("SMOKE", raising=False)
+    output = tmp_path / "gh_output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     out = _sent_out(tmp_path)
-    assert save_result.main(out) == 0
+    assert save_result.main([str(out)]) == 0
     mail = json.loads((out / "email.json").read_text())
     (out / "email.json").write_text(json.dumps({**mail, "html": "<p>the afternoon digest</p>"}))
-    assert save_result.main(out) == 0
-    assert save_result.main(out) == 0                           # same again: no third folder
-    files = subprocess.run(["git", "--git-dir", str(bare), "ls-tree", "-r", "--name-only", "main", "scribe"],
-                           capture_output=True, text=True, check=True).stdout.split()
-    assert sorted({f.split("/")[1] for f in files}) == ["daily-digest-2026-12-07", "daily-digest-2026-12-07-2"]
+    assert save_result.main([str(out)]) == 0 and save_result.main([str(out)]) == 0   # the same again: no third
+    assert sorted({f.split("/")[1] for f in _ls(bare, "scribe")}) == ["daily-digest-2026-12-07", "daily-digest-2026-12-07-2"]
+    assert output.read_text().split() == ["saved=true"] * 3
+    monkeypatch.setattr(save_result, "RESULTS_REPO", str(tmp_path / "missing.git"))
+    assert save_result.main([str(out)]) == 0                         # cannot save: the email step takes over
+    assert output.read_text().split()[-1] == "saved=false"
+
+
+def test_history_round_trip_through_the_results_repository(tmp_path, monkeypatch):
+    bare = _bare(tmp_path)
+    monkeypatch.setattr(save_result, "RESULTS_REPO", str(bare))
+    out = tmp_path / "out"
+    (out / "data").mkdir(parents=True)
+    (out / "data" / "scribe_topic.db").write_text("db")
+    (out / "data" / "scribe.log").write_text("log")
+    assert save_result.main(["--load-state", str(tmp_path / "s0")]) == 0 and not list((tmp_path / "s0" / "data").iterdir())
+    assert save_result.main(["--save-state", str(out)]) == 0
+    assert _ls(bare, "state") == ["state/scribe/data/scribe_topic.db"]   # logs are not history
+    assert save_result.main(["--load-state", str(tmp_path / "s1")]) == 0
+    assert (tmp_path / "s1" / "data" / "scribe_topic.db").read_text() == "db"
