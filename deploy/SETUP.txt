@@ -36,7 +36,12 @@ One-time steps (you do these; credentials are never entered by anyone but you)
    "Sent: <subject>".
 7. Only then run it again with smoke_test UNticked: the real run (capped at 2 hours).
 8. When that emails you correctly, the weekday schedule takes over by itself.
-   The cron time in .github/workflows/daily-digest.yml is UTC: change it to your morning.
+   It starts by itself every weekday at 09:00 IST (03:30 UTC; GitHub cron is always UTC), and
+   the email arrives about 20-40 minutes later, once the Kaggle run finishes. GitHub can start
+   scheduled runs a few minutes late when it is busy. To change the time, edit the `cron:` line
+   in .github/workflows/daily-digest.yml.
+   Note: GitHub switches off scheduled workflows in a public repo after 60 days with no
+   repository activity; if the digest ever stops, open the Actions tab and re-enable it.
 
 Seen-papers history
   Your laptop's data/ folder holds the papers Scribe has already shown you. To avoid repeats of

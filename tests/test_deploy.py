@@ -278,3 +278,9 @@ def test_workflow_waits_for_a_new_dataset_version_and_caps_the_gpu_time():
     assert "current_version_number" in upload and '"$now" -gt "$before"' in upload
     run = STEPS[_step("Run Scribe on Kaggle")]["run"]
     assert '-t "$LIMIT"' in run and "--accelerator" in run
+
+
+def test_schedule_starts_at_9am_ist_on_weekdays():
+    """GitHub cron is UTC: 03:30 UTC on Mon-Fri is 09:00 IST (UTC+5:30) the same weekday."""
+    crons = [s["cron"] for s in WORKFLOW[True]["schedule"]]
+    assert crons == ["30 3 * * 1-5"]
