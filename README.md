@@ -256,3 +256,10 @@ ruff check src tests
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+
+## Run it in the cloud (no laptop needed)
+
+Scribe can run on a schedule from GitHub Actions, with the AI model served on Kaggle's free
+GPUs (Qwen3-30B-A3B through vLLM on T4 x2), and the same email sent from GitHub. Nothing has to
+stay switched on. Setup steps, costs and caveats: [deploy/SETUP.txt](deploy/SETUP.txt).
