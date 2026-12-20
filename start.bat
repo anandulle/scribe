@@ -19,7 +19,7 @@ if not exist ".venv\Scripts\python.exe" (
   %PY% -m venv .venv || goto :fail
 )
 echo Checking installation...
-".venv\Scripts\python.exe" -m pip install -q -e . || goto :fail
+".venv\Scripts\python.exe" -m pip install -q -e ".[setup]" || goto :fail
 
 echo Opening the Scribe setup page. Leave this window open while you use it.
 ".venv\Scripts\scribe.exe" setup

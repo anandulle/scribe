@@ -20,12 +20,18 @@ dependencies = [
     "requests>=2.31",
     "pypdf>=4.0",        # PDF full text
     "feedparser>=6.0",   # RSS / Atom sources
-    "pynacl>=1.5",       # `scribe setup` cloud mode: encrypts the secrets it stores on GitHub
-    "tzdata; platform_system == 'Windows'",   # timezone names for the daily time
 ]
 
 [project.optional-dependencies]
+# Only for `scribe setup` in cloud mode (start.bat / start.sh install it). Kept out of the core
+# dependencies on purpose: the Kaggle run installs the core list from saved wheels.
+setup = [
+    "pynacl>=1.5",                            # encrypts the secrets it stores on GitHub
+    "tzdata; platform_system == 'Windows'",   # timezone names for the daily time
+]
 dev = [
+    "pynacl>=1.5",
+    "tzdata; platform_system == 'Windows'",
     "pytest>=8.0",
     "pytest-mock>=3.12",
     "ruff>=0.5",

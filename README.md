@@ -26,7 +26,7 @@
 |---|---|---|
 | **Not technical** | Open the **web app** (`https://<owner>.github.io/scribe/`) and answer the form ([steps](#not-even-python-use-the-web-app)) | A browser and a GitHub account |
 | **Comfortable with a download** | Double-click **`start.bat`** (Windows) or run `bash start.sh` (macOS/Linux) | Python 3.11+ |
-| **A terminal person** | `pip install -e .` then `scribe setup`, or edit the files ([quick start](#quick-start-5-minutes)) | Python 3.11+ |
+| **A terminal person** | `pip install -e ".[setup]"` then `scribe setup`, or edit the files ([quick start](#quick-start-5-minutes)) | Python 3.11+ |
 
 All three ask the same questions and end in the same place, so you can switch between them later.
 
@@ -61,7 +61,7 @@ One repository, one page. Scribe asks every question once, remembers the answers
 - **Windows:** download or clone this repository and double-click **`start.bat`**.
 - **macOS / Linux:** `bash start.sh`
 
-It finds Python 3.11+ ([download](https://www.python.org/downloads/) if missing), installs Scribe into a private `.venv`, and opens the setup page in your browser. (By hand: `pip install -e .` then `scribe setup`.)
+It finds Python 3.11+ ([download](https://www.python.org/downloads/) if missing), installs Scribe into a private `.venv`, and opens the setup page in your browser. (By hand: `pip install -e ".[setup]"` then `scribe setup`.)
 
 **2. First time: answer the questions** ([what to type in each field](#how-to-enter-your-details)). Already set up: the page says **"Your settings are saved"** and offers **Run now with my saved settings** or **Change my settings**.
 

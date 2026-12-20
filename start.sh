@@ -21,7 +21,7 @@ if [ ! -x .venv/bin/python ]; then
   "$PY" -m venv .venv || fail
 fi
 echo "Checking installation..."
-.venv/bin/python -m pip install -q -e . || fail
+.venv/bin/python -m pip install -q -e ".[setup]" || fail
 
 echo "Opening the Scribe setup page. Leave this window open while you use it."
 .venv/bin/scribe setup || fail
