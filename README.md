@@ -191,7 +191,9 @@ GitHub. It costs nothing, needs no paid AI API, and no computer has to stay swit
 4. Actions tab → **daily-digest** → Run workflow with *smoke_test* ticked. You should get a short
    digest email in about 15 minutes.
 
-From then on it starts by itself Mon–Fri at 09:00 IST. Full steps, costs and troubleshooting:
+From then on it starts by itself Mon–Fri at 09:00 IST. To start a run yourself, or see how the last ones
+went, from your phone or any browser: **[Research Runner](https://anandulle.github.io/research-runner/)**
+(one tap; it uses a GitHub token kept only in your browser). Full steps, costs and troubleshooting:
 [deploy/SETUP.txt](deploy/SETUP.txt).
 
 ---
