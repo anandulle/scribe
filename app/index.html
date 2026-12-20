@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://api.github.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Scribe setup</title>
+<style>
+  :root { --ink:#1d2433; --muted:#5b6578; --line:#dfe3ec; --bg:#f5f6fa; --card:#fff; --accent:#2f5bea; --ok:#1a7f4b; --bad:#b3261e; --warn:#8a5a00; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width:780px; margin:0 auto; padding:28px 16px 90px; }
+  h1 { margin:0 0 4px; font-size:28px; }
+  .sub { color:var(--muted); margin:0 0 22px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px 20px; margin-bottom:16px; }
+  h2 { margin:0 0 4px; font-size:18px; }
+  h2 span.n { display:inline-block; width:26px; height:26px; line-height:26px; text-align:center; border-radius:50%; background:var(--accent); color:#fff; font-size:14px; margin-right:8px; }
+  .hint { color:var(--muted); font-size:14px; margin:0 0 10px; }
+  label { display:block; font-weight:600; margin:14px 0 4px; }
+  label.check { font-weight:400; display:flex; gap:8px; align-items:flex-start; margin-top:12px; }
+  label.check input { margin-top:5px; }
+  input[type=text], input[type=email], input[type=password], input[type=number], input[type=time], textarea {
+    width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font:inherit; background:#fff; }
+  textarea { min-height:90px; resize:vertical; }
+  input:focus, textarea:focus, button:focus-visible, a:focus-visible, summary:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  ol.steps { margin:8px 0 0; padding-left:22px; font-size:15px; } ol.steps li { margin:4px 0; }
+  a { color:var(--accent); }
+  .row { display:flex; gap:14px; flex-wrap:wrap; } .row > div { flex:1; min-width:150px; }
+  button { font:inherit; font-weight:600; border:0; border-radius:8px; padding:10px 18px; cursor:pointer; background:var(--accent); color:#fff; }
+  button.secondary { background:#e9ecf5; color:var(--ink); }
+  button:disabled { opacity:.5; cursor:default; }
+  .actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; }
+  .start { font-size:19px; padding:15px 30px; background:var(--ok); }
+  .msg { margin-top:10px; font-size:14px; min-height:20px; } .msg.ok { color:var(--ok); } .msg.bad { color:var(--bad); }
+  ul#log { list-style:none; padding:12px; margin:12px 0 0; background:#10151f; color:#d6deeb; border-radius:8px; font-size:13px; max-height:280px; overflow:auto; }
+  ul#log li { margin:2px 0; word-break:break-word; }
+  .pill { display:inline-block; font-size:13px; font-weight:400; padding:2px 10px; border-radius:99px; background:#e9ecf5; margin-left:6px; }
+  .pill.ok { background:#d9f2e4; color:var(--ok); }
+  details { margin-top:10px; } summary { cursor:pointer; color:var(--accent); font-size:14px; }
+  .hidden { display:none !important; }
+  .days { display:flex; gap:8px 14px; flex-wrap:wrap; } .days label { font-weight:400; margin:0; display:flex; gap:4px; align-items:center; }
+  .ask { border:2px solid var(--warn); background:#fff8e6; } .ask h2 { color:var(--warn); }
+  .saved { border:2px solid var(--ok); background:#f1fbf5; } .saved h2 { color:var(--ok); }
+  .saved p { margin:4px 0; }
+  .privacy { font-size:13px; color:var(--muted); }
+</style>
+</head>
+<body>
+<main id="app">
+  <h1>Scribe setup</h1>
+  <p class="sub">Tell Scribe what you want to follow, in any field. It finds the best new papers every day, ranks them and emails you a digest. Nothing to install: answer here once.</p>
+
+  <section id="intro">
+    <h2>How this works</h2>
+    <p class="hint">This page sets up your own copy of Scribe on GitHub, which then runs by itself every day on a free Kaggle GPU. You answer once; Scribe remembers. It needs four things, each with a how-to below: a GitHub account, a Kaggle account, a Gmail address and the topics you care about.</p>
+  </section>
+
+  <section id="connect">
+    <h2><span class="n">1</span>Connect GitHub</h2>
+    <ol class="steps">
+      <li>Have a free <a href="https://github.com/signup" target="_blank" rel="noopener noreferrer">GitHub account</a> (skip if you have one).</li>
+      <li><a href="https://github.com/settings/tokens/new?scopes=repo,workflow&amp;description=Scribe%20setup" target="_blank" rel="noopener noreferrer">Open this link</a>: it fills in the name and ticks <b>repo</b> and <b>workflow</b> for you. Set <b>Expiration</b> to <b>No expiration</b> (or 1 year), press <b>Generate token</b> at the bottom, copy the token (it starts with ghp_) and paste it below.</li>
+    </ol>
+    <label for="token">GitHub token</label>
+    <input type="password" id="token" autocomplete="off" spellcheck="false">
+    <label class="check"><input type="checkbox" id="remember"><span>Remember on this device. Leave this unticked on a shared computer: then the token is forgotten when you close the tab.</span></label>
+    <p class="privacy">The token is only ever sent to github.com, to set up your copy of Scribe and check its progress. Your Gmail password and Kaggle key are encrypted in this page before they are sent, and are never shown again.</p>
+    <div class="actions">
+      <button id="btn_connect">Connect</button>
+      <button id="btn_forget" class="secondary">Forget my token</button>
+    </div>
+    <p id="who" class="hint hidden"></p>
+  </section>
+
+  <section id="saved" class="saved hidden">
+    <h2>Your settings are saved</h2>
+    <div id="saved_summary"></div>
+    <div class="actions">
+      <button id="btn_run_saved" class="start">▶ Run now with my saved settings</button>
+      <button id="btn_change" class="secondary">Change my settings</button>
+    </div>
+    <p class="hint">Running now changes nothing. Scribe also keeps running by itself on its schedule.</p>
+  </section>
+
+  <div id="form" class="hidden">
+    <section>
+      <h2><span class="n">2</span>What do you want to follow?</h2>
+      <label for="topics">Topics</label>
+      <p class="hint">Any field, one per line. Broad headings are enough; the AI writes the detailed searches.</p>
+      <textarea id="topics" placeholder="quantum error correction&#10;LLM agents for software engineering&#10;monetary policy and inflation"></textarea>
+      <label for="questions">Research questions <span class="pill">optional</span></label>
+      <p class="hint">Specific things you want answered, one per line. Each is followed like its own topic.</p>
+      <textarea id="questions" style="min-height:70px" placeholder="Does retrieval augmentation reduce hallucinations in small models?"></textarea>
+      <label class="check"><input type="checkbox" id="use_profile" checked>
+        <span><b>Learn each field first (recommended).</b> Scribe works out the best-known papers, journals and authors in your field, then looks for new papers that build on them and ranks those higher.</span></label>
+      <label for="my_papers">Your own key publications <span class="pill">optional</span></label>
+      <p class="hint">DOIs, links or titles, one per line. They guide the search, but most of what Scribe learns comes from the field itself.</p>
+      <textarea id="my_papers" style="min-height:70px"></textarea>
+      <div class="row">
+        <div><label for="max_age_days">Only papers from the last (days)</label>
+          <input type="number" id="max_age_days" min="0" max="365" value="3"></div>
+        <div><label for="top_n">Top papers per topic in the email</label>
+          <input type="number" id="top_n" min="1" max="10" value="3"></div>
+      </div>
+      <p class="hint">Use at most 8 topics and questions together: the daily run is limited to two hours.</p>
+    </section>
+
+    <section>
+      <h2><span class="n">3</span>Where should the digest go?</h2>
+      <label for="email_to">Send the digest to</label>
+      <input type="email" id="email_to" placeholder="you@gmail.com" autocomplete="off">
+      <p class="hint">Several people? Separate the addresses with commas.</p>
+      <label for="email_from">Gmail address that sends it</label>
+      <input type="email" id="email_from" placeholder="you@gmail.com" autocomplete="off">
+      <label for="smtp_password">Gmail app password <span id="pw_pill" class="pill ok hidden">already saved</span></label>
+      <input type="password" id="smtp_password" placeholder="16 letters, e.g. abcd efgh ijkl mnop" autocomplete="off">
+      <details open>
+        <summary>How do I get an app password? (2 minutes, free)</summary>
+        <ol class="steps">
+          <li>Open <a href="https://myaccount.google.com/signinoptions/twosv" target="_blank" rel="noopener noreferrer">Google 2-Step Verification</a> and turn it on (skip if it already is).</li>
+          <li>Open <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener noreferrer">Google App passwords</a>.</li>
+          <li>Type any name, for example <b>Scribe</b>, and press <b>Create</b>.</li>
+          <li>Copy the 16-letter password Google shows and paste it above. Spaces don't matter.</li>
+        </ol>
+        <p class="hint">This is not your normal Gmail password and can only send mail. Delete it any time on the same page.</p>
+      </details>
+    </section>
+
+    <section>
+      <h2><span class="n">4</span>Kaggle: the free GPU</h2>
+      <p class="hint">Kaggle lends Scribe a GPU for about 20 minutes a day, free. The model is Qwen3-30B-A3B; nothing to choose or install.</p>
+      <ol class="steps">
+        <li>Create a free account at <a href="https://www.kaggle.com/account/login?phase=startRegisterTab" target="_blank" rel="noopener noreferrer">kaggle.com</a> (skip if you have one).</li>
+        <li>Open <a href="https://www.kaggle.com/settings" target="_blank" rel="noopener noreferrer">Kaggle settings</a> and <b>verify your phone number</b>. Kaggle requires this for GPU and internet.</li>
+        <li>On the same page, under <b>API</b>, press <b>Create New Token</b>. It gives a username and a key (a long text, often starting with KGAT_).</li>
+      </ol>
+      <label for="kaggle_username">Kaggle username</label>
+      <input type="text" id="kaggle_username" autocomplete="off" spellcheck="false">
+      <label for="kaggle_key">Kaggle API key <span id="kk_pill" class="pill ok hidden">already saved</span></label>
+      <input type="password" id="kaggle_key" autocomplete="off" spellcheck="false">
+    </section>
+
+    <section>
+      <h2><span class="n">5</span>When should it run?</h2>
+      <div class="row">
+        <div><label for="run_time">Time of day</label><input type="time" id="run_time" value="09:00"></div>
+        <div><label for="timezone">Your timezone</label><input type="text" id="timezone" placeholder="Asia/Kolkata" autocomplete="off" spellcheck="false"></div>
+      </div>
+      <label>Days</label>
+      <div class="days">
+        <label><input type="checkbox" name="run_day" id="day_mon" value="mon"> Mon</label>
+        <label><input type="checkbox" name="run_day" id="day_tue" value="tue"> Tue</label>
+        <label><input type="checkbox" name="run_day" id="day_wed" value="wed"> Wed</label>
+        <label><input type="checkbox" name="run_day" id="day_thu" value="thu"> Thu</label>
+        <label><input type="checkbox" name="run_day" id="day_fri" value="fri"> Fri</label>
+        <label><input type="checkbox" name="run_day" id="day_sat" value="sat"> Sat</label>
+        <label><input type="checkbox" name="run_day" id="day_sun" value="sun"> Sun</label>
+      </div>
+      <p class="hint">The email arrives 20-40 minutes after the start time (the GPU needs that long). GitHub's clock does not follow daylight saving: if your clocks change, come back and press the button again to move the time.</p>
+    </section>
+  </div>
+
+  <section id="ask" class="ask hidden">
+    <h2 id="ask_title">Configuration already exists</h2>
+    <p id="ask_text"></p>
+    <div class="actions">
+      <button id="ask_no" class="secondary">No</button>
+      <button id="ask_yes">Yes</button>
+    </div>
+  </section>
+
+  <section id="go">
+    <h2><span class="n">6</span>Launch</h2>
+    <p class="hint">The first launch starts a short test run (one topic) so you can see that everything works. After that Scribe runs by itself at the time you chose. If your settings are already on GitHub, nothing is changed unless you say so.</p>
+    <div id="msg" class="msg"></div>
+    <div class="actions">
+      <button id="btn_launch" class="start">▶ Save, launch and start</button>
+      <button id="btn_full" class="secondary">Run the full digest now</button>
+    </div>
+    <div id="run_box" class="hidden">
+      <p id="run_status" class="hint"></p>
+      <p><a id="run_link" class="hidden" href="https://github.com/" target="_blank" rel="noopener noreferrer">Open the run on GitHub</a></p>
+    </div>
+    <ul id="log" class="hidden" aria-live="polite"></ul>
+  </section>
+</main>
+
+<!-- sealed-box encryption: vendor scripts first (names as in app/sealedbox.js header) -->
+<script src="vendor/nacl-fast.min.js"></script>
+<script src="vendor/blake2b-browser.js"></script>
+<!-- /sealed-box vendor scripts -->
+<script src="sealedbox.js"></script>
+<script src="cron.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

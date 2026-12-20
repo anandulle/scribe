@@ -43,6 +43,7 @@ CLAUDE.md
 !.github/workflows/tests.yml
 !.github/workflows/daily-digest.yml
 !.github/workflows/build-cache.yml
+!.github/workflows/pages.yml
 
 # ---- Cloud run (GitHub Actions + Kaggle): tracked, contains no secrets ----
 !deploy/

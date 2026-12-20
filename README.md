@@ -54,6 +54,18 @@ After that it runs by itself every day on a Kaggle GPU with **Qwen3-30B-A3B**, a
 
 The page only listens on `127.0.0.1` and needs a one-time token, so other websites and other computers can't reach it. Press **Ctrl+C** in the terminal to close it. Prefer the terminal? Use the quick start below.
 
+### Not even Python? Use the web app
+
+For people with no IT background there is an optional **web app in this same repository** (the `app/` folder, published by this repository's own GitHub Pages at `https://<owner>.github.io/scribe/`). Nothing to install:
+
+1. Open the link and follow the on-page steps to create a GitHub token (one click opens GitHub with the right permissions ticked).
+2. Answer the same questions as above (topics, research questions, key publications, email, Kaggle, time).
+3. Press **Launch**. The app makes your own copy of Scribe, stores your keys as encrypted secrets, sets the daily time and starts the first run, exactly like the cloud option of `scribe setup`.
+
+It works entirely in your browser: it talks only to `api.github.com`, loads no third-party scripts, keeps your token in the browser tab (or on this device only if you tick *Remember*), and encrypts your keys before they leave the page. Come back any time: it shows **"Your settings are saved"** with **Run now** or **Change my settings**, and asks before it updates anything that already exists.
+
+*Repository owner, one time:* in **Settings → Pages**, set **Source** to **GitHub Actions**. The `pages` workflow then publishes `app/` on every change.
+
 ### Learning your field
 
 With *Learn each field first* on, Scribe builds a **field profile** for every topic and question (refreshed monthly). It works the same for any field, because it uses OpenAlex, which covers all of them:
@@ -301,6 +313,7 @@ src/scribe/
   cli.py            the `scribe` command (setup, profile, init, run, doctor, test-email, schedule)
   setup_ui.py       `scribe setup`: the local point-and-click setup page (templates/setup.html)
   cloud.py          the one-time cloud setup: your GitHub copy, secrets, schedule, first run
+app/                the optional no-install web app (plain HTML/JS, published by GitHub Pages)
   sources/field_profile.py   learns each field's landmark papers, journals and authors
   templates/        starter config.yaml and .env, written by `scribe init`
   pipeline.py       one run: find → filter → rank → summarize → folder + email

@@ -1,0 +1,612 @@
+/*
+ * app.js - the no-install setup page for Scribe. It does in your browser what `scribe setup` (cloud mode) does
+ * on a computer: it talks to GitHub with a token you paste and sets up your own copy of Scribe so that it
+ * runs by itself every day. A port of src/scribe/cloud.py (launch / inspect / cron_for / cloud_config).
+ *
+ * Privacy: the token is only ever sent to https://api.github.com in an Authorization header. Passwords and
+ * keys are encrypted in this page (sealed box, see sealedbox.js) before they are sent, and are never read
+ * back. Nothing here loads a third-party script and nothing is logged to the console.
+ *
+ * Layout: the first half is logic (no DOM; tested with a fake GitHub in tests/test_app_static.py), the second
+ * half wires it to index.html and only runs when the page's root element exists.
+ */
+(function (root) {
+  "use strict";
+
+  var UPSTREAM = "anandulle/scribe";                 // the repository that gets copied (forked)
+  var WORKFLOW_FILE = "daily-digest.yml";
+  var WORKFLOW_PATH = ".github/workflows/" + WORKFLOW_FILE;
+  var STATE_BRANCH = "scribe-state";
+  var API = "https://api.github.com";
+  var MAX_TOPICS = 8;                                // topics + questions: the daily run is capped at about 2 hours
+  var SECRET_NAMES = ["KAGGLE_USERNAME", "KAGGLE_KEY", "SMTP_PASSWORD", "SCRIBE_EMAIL_FROM", "SCRIBE_EMAIL_TO",
+                      "SCRIBE_CONFIG"];
+  var ANSWERS_VARIABLE = "SCRIBE_ANSWERS";           // the non-secret answers, so the page can pre-fill them
+
+  var sleep = function (ms) { return new Promise(function (done) { setTimeout(done, ms); }); };
+
+  function CloudError(message) { this.name = "CloudError"; this.message = message; }
+  CloudError.prototype = Object.create(Error.prototype);
+
+  // ---- small helpers -------------------------------------------------------------------------------------
+
+  function b64enc(text) {
+    var bytes = new TextEncoder().encode(text), s = "";
+    for (var i = 0; i < bytes.length; i++) { s += String.fromCharCode(bytes[i]); }
+    return btoa(s);
+  }
+
+  function b64dec(b64) {
+    var s = atob(String(b64).replace(/\s+/g, "")), bytes = new Uint8Array(s.length);
+    for (var i = 0; i < s.length; i++) { bytes[i] = s.charCodeAt(i); }
+    return new TextDecoder().decode(bytes);
+  }
+
+  function queryString(params) {
+    var keys = Object.keys(params || {});
+    return keys.length ? "?" + keys.map(function (k) {
+      return encodeURIComponent(k) + "=" + encodeURIComponent(params[k]);
+    }).join("&") : "";
+  }
+
+  function normList(list) {                            // trimmed, single-spaced, no repeats (any letter case)
+    var out = [], seen = {};
+    (list || []).forEach(function (raw) {
+      var text = String(raw).split(/\s+/).filter(Boolean).join(" ");
+      if (text && !seen[text.toLowerCase()]) { seen[text.toLowerCase()] = true; out.push(text); }
+    });
+    return out;
+  }
+
+  function whole(value, low, high, fallback) {
+    var n = Math.floor(Number(value));
+    return isNaN(n) ? fallback : Math.max(low, Math.min(high, n));
+  }
+
+  // ---- what goes into the SCRIBE_CONFIG secret (JSON is valid YAML) ---------------------------------------
+
+  function topicsAndQuestions(a) {
+    var topics = normList(a.topics);
+    var taken = {};
+    topics.forEach(function (t) { taken[t.toLowerCase()] = true; });
+    var questions = normList(a.questions).filter(function (q) { return !taken[q.toLowerCase()]; });
+    return { topics: topics, questions: questions };
+  }
+
+  function buildConfig(a) {
+    var tq = topicsAndQuestions(a);
+    return {
+      topics: tq.topics.map(function (t) { return { topic: t }; })
+        .concat(tq.questions.map(function (q) { return { topic: q, question: true }; })),
+      auto_queries: { enabled: true, count: 6, refresh_days: 7 },
+      profile: { enabled: !!a.use_profile, landmarks: 20, my_papers: normList(a.my_papers), max_my_share: 0.3,
+                 use_ai_landmarks: true, refresh_days: 30, weight: 0.2 },
+      search_provider: ["pubmed", "europepmc", "openalex", "arxiv"],
+      arxiv: { categories: [] },
+      max_results_per_query: 10,
+      recency: { max_age_days: whole(a.max_age_days, 0, 365, 3), drop_undated: false },
+      delivery_method: ["markdown"],                   // Kaggle only saves; GitHub sends the email
+      ranking: { top_n: whole(a.top_n, 1, 10, 3), candidates: 20, enrich: true },
+      digest: { folder: "digests", attach: true },
+      llm: { timeout_seconds: 600, max_output_tokens: 1500, context_chars: 12000 },
+      db_path: "data/scribe.db",
+      dedup_similarity_threshold: 0.85,
+      embedding_model: "all-MiniLM-L6-v2"
+    };
+  }
+
+  // ---- checking the answers, in plain words, before GitHub is touched ------------------------------------
+
+  var EMAIL = /^[^@\s,]+@[^@\s,]+\.[^@\s,]+$/;
+
+  /*
+   * `have` = the names of the secrets already on GitHub (a blank password or key is fine when it is already
+   * saved there: blank means "keep"). Pass null before GitHub has been asked.
+   */
+  function problems(a, have) {
+    var out = [], tq = topicsAndQuestions(a), saved = have || {};
+    if (!tq.topics.length && !tq.questions.length) { out.push("Add at least one topic or research question."); }
+    if (tq.topics.length + tq.questions.length > MAX_TOPICS) {
+      out.push("Use at most " + MAX_TOPICS + " topics and questions together: the daily cloud run has a " +
+               "two-hour limit and every one takes time.");
+    }
+    if (tq.questions.some(function (q) { return q.length > 300; })) {
+      out.push("A research question is too long (300 characters at most).");
+    }
+    var to = String(a.email_to || "").split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+    if (!to.length) { out.push("Enter the email address that should receive the digest."); }
+    else if (!to.every(function (e) { return EMAIL.test(e); })) {
+      out.push("One of the 'send to' email addresses doesn't look right.");
+    }
+    if (!EMAIL.test(String(a.email_from || "").trim())) {
+      out.push("Enter your Gmail address (the one the app password belongs to).");
+    }
+    if (!String(a.smtp_password || "").trim() && !saved.SMTP_PASSWORD) { out.push("Fill in the Gmail app password."); }
+    if (!String(a.kaggle_username || "").trim()) { out.push("Fill in your Kaggle username."); }
+    if (!String(a.kaggle_key || "").trim() && !saved.KAGGLE_KEY) { out.push("Fill in your Kaggle API key."); }
+    try { root.ScribeCron.cronFor(a.run_time, a.timezone, a.run_days || []); }
+    catch (e) { out.push(e.message); }
+    return out;
+  }
+
+  // ---- a small GitHub client ------------------------------------------------------------------------------
+
+  function GitHub(token) { this.token = String(token || "").trim(); this.scopes = null; }
+
+  GitHub.prototype.request = async function (method, path, opts) {
+    opts = opts || {};
+    var ok = opts.ok || [200, 201, 202, 204];
+    var headers = { Authorization: "Bearer " + this.token, Accept: "application/vnd.github+json",
+                    "X-GitHub-Api-Version": "2022-11-28" };
+    var init = { method: method, headers: headers };
+    if (opts.json !== undefined) { headers["Content-Type"] = "application/json"; init.body = JSON.stringify(opts.json); }
+    var res;
+    try { res = await fetch(API + path + queryString(opts.params), init); }
+    catch (e) { throw new CloudError("Could not reach GitHub. Check your internet connection."); }
+    var text = await res.text(), data = null;
+    if (text) { try { data = JSON.parse(text); } catch (e) { data = null; } }
+    if (ok.indexOf(res.status) >= 0) { return { status: res.status, headers: res.headers, data: data }; }
+    var message = data && data.message ? String(data.message) : "";
+    var short = path.split("?")[0];
+    if (res.status === 401) {
+      throw new CloudError("GitHub did not accept the token. Create a new one (step 1 on the page) and paste it again.");
+    }
+    if (res.status === 403 && /rate limit/i.test(message)) {
+      throw new CloudError("GitHub says too many requests were made. Wait a few minutes and press the button again.");
+    }
+    if (res.status === 403 || res.status === 404) {
+      throw new CloudError("GitHub refused " + method + " " + short + " (" + res.status + ": " +
+                           (message || "not allowed") + "). The token needs the 'repo' and 'workflow' permissions.");
+    }
+    throw new CloudError("GitHub answered " + res.status + " to " + method + " " + short + ": " + message);
+  };
+
+  GitHub.prototype.get = function (path, opts) { return this.request("GET", path, opts); };
+
+  GitHub.prototype.exists = async function (path) {
+    return (await this.request("GET", path, { ok: [200, 404] })).status === 200;
+  };
+
+  GitHub.prototype.user = async function () {
+    var r = await this.get("/user");
+    var header = r.headers && r.headers.get ? r.headers.get("X-OAuth-Scopes") : null;
+    this.scopes = header === null || header === undefined ? null :
+      header.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+    var self = this;
+    if (this.scopes !== null) {
+      var missing = ["repo", "workflow"].filter(function (s) { return self.scopes.indexOf(s) < 0; });
+      if (missing.length) {
+        throw new CloudError("The GitHub token is missing permission: " + missing.join(", ") +
+                             ". Create a new token with the link on the page (it ticks them for you).");
+      }
+    }
+    return r.data.login;
+  };
+
+  function repoName(login) {
+    var up = UPSTREAM.split("/");
+    return login.toLowerCase() === up[0].toLowerCase() ? UPSTREAM : login + "/" + up[1];
+  }
+
+  async function waitFor(test, seconds, what) {
+    var deadline = Date.now() + seconds * 1000;
+    while (Date.now() < deadline) {
+      if (await test()) { return; }
+      await sleep(2000);
+    }
+    throw new CloudError("GitHub is taking too long to " + what + ". Wait a minute and press the button again.");
+  }
+
+  // ---- looking (changes nothing) --------------------------------------------------------------------------
+
+  // Is Scribe already set up for this user? {configured, repo, branch, cron, missing, have, answers}
+  async function inspect(gh, login) {
+    var repo = repoName(login);
+    var info = { configured: false, repo: repo, branch: "main", cron: "", missing: [], have: {}, answers: null };
+    var r = await gh.request("GET", "/repos/" + repo, { ok: [200, 404] });
+    if (r.status !== 200) { info.missing.push("your copy of Scribe"); return info; }
+    info.branch = (r.data && r.data.default_branch) || "main";
+    info.private = !!(r.data && r.data.private);
+    var secrets = (await gh.get("/repos/" + repo + "/actions/secrets", { params: { per_page: 100 } })).data;
+    ((secrets && secrets.secrets) || []).forEach(function (s) { info.have[s.name] = true; });
+    SECRET_NAMES.forEach(function (n) { if (!info.have[n]) { info.missing.push(n); } });
+    var on = await gh.request("GET", "/repos/" + repo + "/actions/variables/ENABLE_DIGEST", { ok: [200, 404] });
+    if (on.status !== 200 || !on.data || on.data.value !== "true") { info.missing.push("ENABLE_DIGEST"); }
+    var wf = await gh.request("GET", "/repos/" + repo + "/contents/" + WORKFLOW_PATH,
+                              { ok: [200, 404], params: { ref: info.branch } });
+    if (wf.status === 200) { info.cron = root.ScribeCron.readCron(b64dec(wf.data.content)); }
+    if (!info.cron) { info.missing.push("the daily schedule"); }
+    var saved = await gh.request("GET", "/repos/" + repo + "/actions/variables/" + ANSWERS_VARIABLE, { ok: [200, 404] });
+    if (saved.status === 200 && saved.data) { try { info.answers = JSON.parse(saved.data.value); } catch (e) { info.answers = null; } }
+    info.configured = info.missing.length === 0;
+    return info;
+  }
+
+  // ---- the steps ------------------------------------------------------------------------------------------
+
+  async function ensureFork(gh, login, log) {
+    var repo = repoName(login);
+    if (await gh.exists("/repos/" + repo)) { log("✓ Using your copy of Scribe: " + repo); }
+    else {
+      log("Making your own copy of Scribe (" + repo + ") …");
+      await gh.request("POST", "/repos/" + UPSTREAM + "/forks", { json: { default_branch_only: true } });
+      await waitFor(function () { return gh.exists("/repos/" + repo); }, 90, "create your copy of Scribe");
+      await sleep(3000);
+      log("✓ Created " + repo);
+    }
+    var branch = ((await gh.get("/repos/" + repo)).data || {}).default_branch || "main";
+    if (repo !== UPSTREAM) {                           // bring a copy up to date (best effort)
+      var sync = await gh.request("POST", "/repos/" + repo + "/merge-upstream",
+                                  { json: { branch: branch }, ok: [200, 409, 422, 404] });
+      log(sync.status === 200 ? "✓ Your copy is up to date with Scribe"
+                              : "• Could not sync your copy with the latest Scribe (kept as it is)");
+    }
+    // Copies start with Actions switched off: turn them on.
+    await gh.request("PUT", "/repos/" + repo + "/actions/permissions",
+                     { json: { enabled: true, allowed_actions: "all" }, ok: [204, 200, 409] });
+    var list = ((await gh.get("/repos/" + repo + "/actions/workflows")).data || {}).workflows || [];
+    var daily = list.filter(function (w) { return w.path === WORKFLOW_PATH; })[0];
+    if (!daily) { throw new CloudError("The copy " + repo + " has no " + WORKFLOW_PATH + ". Is it a copy of Scribe?"); }
+    if (daily.state !== "active") {
+      await gh.request("PUT", "/repos/" + repo + "/actions/workflows/" + daily.id + "/enable", { ok: [204, 200] });
+    }
+    log("✓ GitHub Actions is on");
+    return { repo: repo, branch: branch };
+  }
+
+  async function setSecret(gh, repo, name, value) {
+    var pk = (await gh.get("/repos/" + repo + "/actions/secrets/public-key")).data;
+    var sealed = root.ScribeCrypto.sealedBoxBase64(pk.key, value);
+    await gh.request("PUT", "/repos/" + repo + "/actions/secrets/" + name,
+                     { json: { encrypted_value: sealed, key_id: pk.key_id } });
+  }
+
+  async function setVariable(gh, repo, name, value) {
+    if (await gh.exists("/repos/" + repo + "/actions/variables/" + name)) {
+      await gh.request("PATCH", "/repos/" + repo + "/actions/variables/" + name, { json: { name: name, value: value } });
+    } else {
+      await gh.request("POST", "/repos/" + repo + "/actions/variables", { json: { name: name, value: value } });
+    }
+  }
+
+  async function setSchedule(gh, repo, branch, cron, log) {
+    var file = (await gh.get("/repos/" + repo + "/contents/" + WORKFLOW_PATH, { params: { ref: branch } })).data;
+    var current = b64dec(file.content), updated;
+    try { updated = root.ScribeCron.patchWorkflow(current, cron); }
+    catch (e) { throw new CloudError(e.message); }
+    if (updated === current) { log("✓ The daily time is already set"); return; }
+    await gh.request("PUT", "/repos/" + repo + "/contents/" + WORKFLOW_PATH, {
+      json: { message: "scribe: set the daily time", branch: branch, sha: file.sha, content: b64enc(updated) } });
+    log("✓ Daily time saved on GitHub (cron " + cron + " UTC)");
+  }
+
+  async function dispatch(gh, repo, branch, smoke) {
+    var asked = new Date();
+    await gh.request("POST", "/repos/" + repo + "/actions/workflows/" + WORKFLOW_FILE + "/dispatches", {
+      json: { ref: branch, inputs: { smoke_test: smoke ? "true" : "false", resend_last: "false" } } });
+    return asked;
+  }
+
+  // The newest manual run started after `since` (a Date), in plain fields; null when GitHub has not listed it yet.
+  async function latestRun(gh, repo, since) {
+    var runs = ((await gh.get("/repos/" + repo + "/actions/workflows/" + WORKFLOW_FILE + "/runs",
+                              { params: { event: "workflow_dispatch", per_page: 5 } })).data || {}).workflow_runs || [];
+    for (var i = 0; i < runs.length; i++) {
+      var created = new Date(runs[i].created_at);
+      if (!since || created.getTime() >= since.getTime() - 30000) {
+        return { id: runs[i].id, status: runs[i].status, conclusion: runs[i].conclusion || null,
+                 url: runs[i].html_url, created: runs[i].created_at };
+      }
+    }
+    return null;
+  }
+
+  // The non-secret answers kept on GitHub so that the page can pre-fill itself next time.
+  function savedAnswers(a, when) {
+    var tq = topicsAndQuestions(a);
+    return { topics: tq.topics, questions: tq.questions, my_papers: normList(a.my_papers), use_profile: !!a.use_profile,
+             max_age_days: whole(a.max_age_days, 0, 365, 3), top_n: whole(a.top_n, 1, 10, 3),
+             email_to: String(a.email_to || "").trim(), email_from: String(a.email_from || "").trim(),
+             kaggle_username: String(a.kaggle_username || "").trim(), run_time: a.run_time, timezone: a.timezone,
+             run_days: a.run_days || [], when: when || "" };
+  }
+
+  /*
+   * The cloud setup, then a run. Settings already on GitHub are left alone unless opts.update is true:
+   * then only the run starts. opts: {update, smoke, runNow}. Returns what the page should remember.
+   */
+  async function launch(a, opts, log) {
+    opts = opts || {};
+    log = log || function () {};
+    var update = opts.update !== false, smoke = opts.smoke !== false;
+    if (!String(a.github_token || "").trim()) { throw new CloudError("Fill in the GitHub token."); }
+    var gh = new GitHub(a.github_token);
+    var login = await gh.user();
+    log("✓ Signed in to GitHub as " + login);
+    var info = await inspect(gh, login);
+    var repo = info.repo, branch = info.branch, state;
+
+    if (info.configured && !update) {
+      log("✓ Your configuration is already on GitHub (" + repo + ") - left exactly as it is");
+      state = { repo: repo, branch: branch, cron: info.cron, updated: false };
+    } else {
+      var bad = problems(a, info.have);
+      if (bad.length) { throw new CloudError(bad.join(" ")); }
+      var plan;
+      try { plan = root.ScribeCron.cronFor(a.run_time, a.timezone, a.run_days); }
+      catch (e) { throw new CloudError(e.message); }
+      var forked = await ensureFork(gh, login, log);
+      repo = forked.repo; branch = forked.branch;
+      if (!((await gh.get("/repos/" + repo)).data || {}).private) {
+        log("• " + repo + " is public, so its `" + STATE_BRANCH + "` branch (links, titles and summaries of papers you " +
+            "have seen, and your topic names; never keys, passwords or email addresses) is public too.");
+      }
+      var have = repo === info.repo ? info.have : {};
+      var recipients = String(a.email_to).split(",").map(function (s) { return s.trim(); }).filter(Boolean).join(", ");
+      var secrets = [["KAGGLE_USERNAME", String(a.kaggle_username).trim()],
+                     ["KAGGLE_KEY", String(a.kaggle_key || "").trim()],
+                     ["SMTP_PASSWORD", String(a.smtp_password || "").replace(/\s+/g, "")],
+                     ["SCRIBE_EMAIL_FROM", String(a.email_from).trim()],
+                     ["SCRIBE_EMAIL_TO", recipients],
+                     ["SCRIBE_CONFIG", JSON.stringify(buildConfig(a), null, 2)]];
+      var stored = [];
+      for (var i = 0; i < secrets.length; i++) {
+        if (!secrets[i][1] && have[secrets[i][0]]) { continue; }       // blank = keep the saved one
+        await setSecret(gh, repo, secrets[i][0], secrets[i][1]);
+        stored.push(secrets[i][0]);
+      }
+      log("✓ Stored your settings on GitHub, encrypted: " + stored.join(", "));
+      await setVariable(gh, repo, "ENABLE_DIGEST", "true");
+      await setVariable(gh, repo, ANSWERS_VARIABLE, JSON.stringify(savedAnswers(a, plan.words)));
+      log("✓ Switched the daily digest on (what you have already seen is kept on the `" + STATE_BRANCH +
+          "` branch of " + repo + ")");
+      await setSchedule(gh, repo, branch, plan.cron, log);
+      log("✓ Scheduled: " + plan.words);
+      state = { repo: repo, branch: branch, cron: plan.cron, when: plan.words, updated: true };
+    }
+    state.run_url = "https://github.com/" + repo + "/actions/workflows/" + WORKFLOW_FILE;
+    if (opts.runNow !== false) {
+      var asked = await dispatch(gh, repo, branch, smoke);
+      state.asked = asked.toISOString();
+      log("✓ Started the " + (smoke ? "short test run" : "full run") + " now. You will get an email in roughly " +
+          "20-40 minutes.");
+    }
+    return state;
+  }
+
+  async function runStatus(token, repo, since) {
+    var run = await latestRun(new GitHub(token), repo, since ? new Date(since) : null);
+    return run || { status: "waiting", conclusion: null, url: "https://github.com/" + repo + "/actions" };
+  }
+
+  root.ScribeApp = {
+    GitHub: GitHub, CloudError: CloudError, buildConfig: buildConfig, problems: problems, inspect: inspect,
+    launch: launch, runStatus: runStatus, savedAnswers: savedAnswers, normList: normList,
+    SECRET_NAMES: SECRET_NAMES, MAX_TOPICS: MAX_TOPICS,
+    _setSleep: function (fn) { sleep = fn; }           // tests only
+  };
+
+  // =====================================================================================================
+  // The page
+  // =====================================================================================================
+
+  if (typeof document === "undefined" || !document.getElementById("app")) { return; }
+
+  var $ = function (id) { return document.getElementById(id); };
+  var DAY_BOXES = Array.prototype.slice.call(document.querySelectorAll("input[name=run_day]"));
+  var TOKEN_KEY = "scribe_github_token";
+  var ui = { info: null, login: "", busy: false, poll: 0 };
+
+  function lines(id) { return $(id).value.split("\n").map(function (s) { return s.trim(); }).filter(Boolean); }
+
+  function say(text, kind) { var m = $("msg"); m.textContent = text; m.className = "msg " + (kind || ""); }
+
+  function show(id, on) { $(id).classList.toggle("hidden", !on); }
+
+  function addLog(text) {
+    var li = document.createElement("li");
+    li.textContent = text;
+    $("log").appendChild(li);
+    show("log", true);
+  }
+
+  function setBusy(on) {
+    ui.busy = on;
+    ["btn_launch", "btn_full", "btn_run_saved", "btn_connect"].forEach(function (id) { $(id).disabled = on; });
+  }
+
+  // ---- the token: this tab only, unless "Remember on this device" is ticked ----
+  function getToken() {
+    try { return sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; }
+  }
+  function keepToken(token, remember) {
+    try {
+      sessionStorage.setItem(TOKEN_KEY, token);
+      if (remember) { localStorage.setItem(TOKEN_KEY, token); } else { localStorage.removeItem(TOKEN_KEY); }
+    } catch (e) { /* storage blocked: the token then lives only until this page is closed */ }
+  }
+  function forgetToken() {
+    try { sessionStorage.removeItem(TOKEN_KEY); localStorage.removeItem(TOKEN_KEY); } catch (e) { /* nothing to do */ }
+    $("token").value = ""; $("remember").checked = false;
+    ui.info = null; ui.login = "";
+    show("who", false); show("saved", false); show("form", false); show("run_box", false);
+    say("Your token was removed from this browser.", "ok");
+  }
+
+  function fillForm(a) {
+    a = a || {};
+    $("topics").value = (a.topics || []).join("\n");
+    $("questions").value = (a.questions || []).join("\n");
+    $("use_profile").checked = a.use_profile !== false;
+    $("my_papers").value = (a.my_papers || []).join("\n");
+    $("max_age_days").value = a.max_age_days === undefined ? 3 : a.max_age_days;
+    $("top_n").value = a.top_n === undefined ? 3 : a.top_n;
+    $("email_to").value = a.email_to || "";
+    $("email_from").value = a.email_from || "";
+    $("kaggle_username").value = a.kaggle_username || "";
+    $("run_time").value = a.run_time || "09:00";
+    var zone = a.timezone || "";
+    if (!zone) { try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || ""; } catch (e) { zone = ""; } }
+    $("timezone").value = zone;
+    var days = a.run_days || ["mon", "tue", "wed", "thu", "fri"];
+    DAY_BOXES.forEach(function (box) { box.checked = days.indexOf(box.value) >= 0; });
+  }
+
+  function readForm() {
+    return {
+      github_token: $("token").value.trim() || getToken(),
+      topics: lines("topics"), questions: lines("questions"), my_papers: lines("my_papers"),
+      use_profile: $("use_profile").checked, max_age_days: $("max_age_days").value, top_n: $("top_n").value,
+      email_to: $("email_to").value, email_from: $("email_from").value, smtp_password: $("smtp_password").value,
+      kaggle_username: $("kaggle_username").value, kaggle_key: $("kaggle_key").value,
+      run_time: $("run_time").value, timezone: $("timezone").value.trim(),
+      run_days: DAY_BOXES.filter(function (b) { return b.checked; }).map(function (b) { return b.value; })
+    };
+  }
+
+  function summary(info) {
+    var box = $("saved_summary"), a = info.answers || {}, rows = [];
+    box.textContent = "";
+    var topics = (a.topics || []).concat(a.questions || []);
+    rows.push(["Following", topics.length ? topics.join("; ") : "(see your copy of Scribe on GitHub)"]);
+    rows.push(["Runs", a.when || (info.cron ? "cron " + info.cron + " (UTC)" : "on a schedule")]);
+    rows.push(["Digest goes to", a.email_to || "the address you saved"]);
+    rows.push(["Your copy", info.repo]);
+    rows.forEach(function (row) {
+      var p = document.createElement("p");
+      var b = document.createElement("b");
+      b.textContent = row[0] + ": ";
+      p.appendChild(b);
+      p.appendChild(document.createTextNode(row[1]));
+      box.appendChild(p);
+    });
+  }
+
+  function markSaved(info) {
+    show("pw_pill", !!info.have.SMTP_PASSWORD);
+    show("kk_pill", !!info.have.KAGGLE_KEY);
+  }
+
+  // Ask the user, on the page, a yes/no question. Resolves true (yes) or false (no).
+  function ask(title, text, yesLabel, noLabel) {
+    return new Promise(function (resolve) {
+      $("ask_title").textContent = title; $("ask_text").textContent = text;
+      $("ask_yes").textContent = yesLabel; $("ask_no").textContent = noLabel;
+      show("ask", true);
+      $("ask").scrollIntoView({ behavior: "smooth", block: "center" });
+      var done = function (v) { show("ask", false); resolve(v); };
+      $("ask_yes").onclick = function () { done(true); };
+      $("ask_no").onclick = function () { done(false); };
+    });
+  }
+
+  async function connect() {
+    var token = $("token").value.trim() || getToken();
+    if (!token) { say("Paste your GitHub token first (step 1).", "bad"); return; }
+    setBusy(true); say("Checking GitHub…", "");
+    try {
+      var gh = new GitHub(token);
+      ui.login = await gh.user();
+      keepToken(token, $("remember").checked);
+      $("token").value = "";
+      ui.info = await inspect(gh, ui.login);
+      $("who").textContent = "Connected as " + ui.login + ".";
+      show("who", true); show("form", true);
+      fillForm(ui.info.answers);
+      markSaved(ui.info);
+      if (ui.info.configured) {
+        summary(ui.info); show("saved", true); show("form", false); show("intro", false);
+        say("", "");
+      } else {
+        show("saved", false); show("intro", true);
+      }
+    } catch (e) {
+      say(e instanceof CloudError ? e.message : "Something went wrong: " + e.message, "bad");
+    }
+    setBusy(false);
+  }
+
+  function watchRun(repo, since) {
+    clearInterval(ui.poll);
+    show("run_box", true);
+    var token = getToken();
+    var tick = async function () {
+      try {
+        var run = await runStatus(token, repo, since);
+        $("run_status").textContent = "GitHub run: " + run.status + (run.conclusion ? " (" + run.conclusion + ")" : "");
+        var link = $("run_link");
+        link.href = run.url || ("https://github.com/" + repo + "/actions");
+        show("run_link", true);
+        if (run.status === "completed") {
+          clearInterval(ui.poll);
+          if (run.conclusion === "success") {
+            say("The run finished and the digest was sent. From now on Scribe runs by itself at the scheduled time. " +
+                "You can close this page.", "ok");
+          } else {
+            say("The run on GitHub did not succeed (" + run.conclusion + "). Open the link to see why.", "bad");
+          }
+        } else {
+          say("Running on GitHub and Kaggle. This takes about 20-40 minutes; you can close this page, the email " +
+              "will arrive anyway.", "");
+        }
+      } catch (e) {
+        $("run_status").textContent = "Could not read the run's progress (" + e.message + "). It keeps running on GitHub.";
+      }
+    };
+    tick();
+    ui.poll = setInterval(tick, 8000);
+  }
+
+  async function run(options) {
+    var answers = readForm();
+    $("log").textContent = ""; show("run_box", false);
+    setBusy(true); say("Working on it…", "");
+    try {
+      var state = await launch(answers, options, addLog);
+      if (state.updated) { $("smtp_password").value = ""; $("kaggle_key").value = ""; }
+      ui.info = await inspect(new GitHub(answers.github_token), ui.login || state.repo.split("/")[0]);
+      markSaved(ui.info);
+      if (state.asked) { watchRun(state.repo, state.asked); }
+    } catch (e) {
+      say(e instanceof CloudError ? e.message : "Something went wrong: " + e.message, "bad");
+    }
+    setBusy(false);
+  }
+
+  async function onLaunch() {
+    if (!ui.info) { say("Connect GitHub first (step 1).", "bad"); return; }
+    var answers = readForm();
+    var bad = problems(answers, ui.info.have);
+    if (bad.length) { say(bad.join(" "), "bad"); return; }
+    if (ui.info.configured) {
+      var yes = await ask("Configuration already exists",
+        "Your settings are already on GitHub (" + ui.info.repo + "). Do you want to update them with what is on this " +
+        "page? If you say no, nothing is changed and Scribe just starts a run.", "Yes, update it",
+        "No, keep it and continue");
+      await run({ update: yes, smoke: true });
+    } else {
+      await run({ update: true, smoke: true });
+    }
+  }
+
+  async function onFull() {
+    if (!ui.info || !ui.info.configured) { say("Set Scribe up first: fill in the form and press the launch button.", "bad"); return; }
+    var yes = await ask("Run the full digest now?",
+      "This uses a Kaggle GPU session (about 20-40 minutes) and emails the full digest. Your settings are not changed.",
+      "Yes, run it", "No");
+    if (yes) { await run({ update: false, smoke: false }); }
+  }
+
+  $("btn_connect").onclick = connect;
+  $("btn_forget").onclick = forgetToken;
+  $("btn_launch").onclick = onLaunch;
+  $("btn_full").onclick = onFull;
+  $("btn_run_saved").onclick = function () { return run({ update: false, smoke: false }); };
+  $("btn_change").onclick = function () {
+    show("saved", false); show("form", true); show("intro", false);
+    $("form").scrollIntoView({ behavior: "smooth" });
+  };
+
+  fillForm(null);
+  if (getToken()) { connect(); }
+})(typeof window !== "undefined" ? window : this);
