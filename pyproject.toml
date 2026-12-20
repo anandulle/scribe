@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scribe"
-version = "0.6.1"
+version = "0.7.0"
 description = "Daily research digest: finds recent papers and articles on your topics, summarizes them with a local LLM, and emails you."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -34,6 +34,9 @@ scribe = "scribe.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+scribe = ["templates/*.yaml", "templates/*.example"]   # used by `scribe init`
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

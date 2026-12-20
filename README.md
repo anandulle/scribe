@@ -7,41 +7,49 @@
 4. summarizes the best few with an AI model running on your own laptop;
 5. emails you **Reader's Digest**, with the full ranked list attached.
 
-```mermaid
-flowchart LR
-    subgraph YOU["You"]
-        T["Broad topics<br/><i>precision oncology,<br/>AI in histopathology …</i>"]
-        P{{"Weekday-morning popup<br/>Start / Not today"}}
-    end
+<p align="center">
+  <img src="assets/scribe-overview.svg" alt="How Scribe works: your topics go through five steps (find, keep only new, rank, summarize, deliver). The AI model runs on your laptop with Ollama, or free in the cloud with GitHub Actions and a Kaggle GPU." width="100%">
+</p>
 
-    subgraph FIND["1 · Find"]
-        Q["AI writes<br/>specific searches"]
-        S[("PubMed · Europe PMC<br/>OpenAlex · arXiv · RSS")]
-    end
+## Quick start (5 minutes)
 
-    subgraph FILTER["2 · Keep only what's new"]
-        D["Drop papers already seen<br/><i>local database</i>"]
-    end
+You need **Python 3.11+**, **[Ollama](https://ollama.com)** (the free app that runs the AI model on your machine) and a **Gmail app password** ([how to get one](#1-what-you-need)).
 
-    subgraph RANK["3 · Rank every new paper"]
-        R["Relevance & importance (AI)<br/>Journal impact · Lab h-index · Citations"]
-    end
+**macOS / Linux**
 
-    subgraph WRITE["4 · Summarize the top 3 per topic"]
-        L["Local AI model<br/><i>Ollama · qwen3</i>"]
-    end
+```bash
+python3 -m venv ~/.scribe-venv && source ~/.scribe-venv/bin/activate
+pip install "git+https://github.com/anandulle/scribe.git"
 
-    subgraph DELIVER["5 · Deliver"]
-        E["📧 Reader's Digest email<br/><i>top 3 per topic, as cards</i>"]
-        F["📁 daily-digest-YYYY-MM-DD<br/><i>every new paper ranked,<br/>journals by impact (.zip)</i>"]
-    end
-
-    T --> Q
-    P -- Start --> Q
-    Q --> S --> D --> R --> L --> E
-    R --> F
-    F -. attached .-> E
+mkdir ~/scribe && cd ~/scribe
+scribe init                 # creates configs/config.yaml and .env in this folder
+ollama pull qwen3:8b        # the AI model, one-time download (~5 GB)
 ```
+
+**Windows (PowerShell)**
+
+```powershell
+py -3.11 -m venv $HOME\.scribe-venv; & $HOME\.scribe-venv\Scripts\Activate.ps1
+pip install "git+https://github.com/anandulle/scribe.git"
+
+mkdir $HOME\scribe; cd $HOME\scribe
+scribe init
+ollama pull qwen3:8b
+```
+
+Then fill in two files that `scribe init` created, and run it:
+
+1. **`configs/config.yaml`**: your topics under `topics:` (broad headings are enough).
+2. **`.env`**: `SCRIBE_EMAIL_TO`, `SCRIBE_EMAIL_FROM` and `SMTP_PASSWORD` (the Gmail app password).
+
+```bash
+scribe doctor               # checks everything and says exactly what is missing
+scribe run                  # finds, ranks, summarizes and emails you the digest
+```
+
+That's it. To have it run by itself every weekday, see [step 5](#5-turn-on-the-weekday-mornings) (macOS/Linux), or [run it in the cloud](#run-it-in-the-cloud-no-laptop-needed) for free with no computer switched on.
+
+---
 
 **Nothing runs without your OK.** Weekends are off. If there's nothing new, nothing is sent. After each run the AI model is unloaded so your laptop's memory is free again.
 
@@ -89,7 +97,8 @@ A paper picked as a top paper for one topic is not picked again for another topi
 
 ### 1. What you need
 
-- **macOS** for the morning popups. Linux works too, but uses cron and has no popups.
+- **macOS** for the morning popups. Linux works too, but uses cron and has no popups. On
+  **Windows**, `scribe run` works; schedule it with Task Scheduler, or use the cloud mode.
 - **Python 3.11 or newer.**
 - **[Ollama](https://ollama.com)**, a free app that runs the AI model on your machine. About 5 GB of disk space is needed for the model.
 - **A Gmail account with an app password.** To get one, turn on 2-step verification, then create the password at <https://myaccount.google.com/apppasswords>. Any other SMTP mail server works too.
@@ -98,22 +107,34 @@ None of the literature sources need an API key.
 
 ### 2. Install
 
+Either install the package directly (no clone needed, as in the quick start):
+
 ```bash
-git clone https://github.com/<your-username>/scribe.git
+pip install "git+https://github.com/anandulle/scribe.git"
+```
+
+or clone it, if you want to change the code:
+
+```bash
+git clone https://github.com/anandulle/scribe.git
 cd scribe
 python3 -m venv .venv
-source .venv/bin/activate
+source .venv/bin/activate          # Windows: .venv\Scripts\Activate.ps1
 pip install -e .
+```
 
-ollama pull qwen3:8b          # the AI model (one-time download)
+Then download the AI model once:
+
+```bash
+ollama pull qwen3:8b
 ```
 
 ### 3. Configure
 
+In the folder where you want Scribe to keep its settings, history and daily folders:
+
 ```bash
-cp configs/config.example.yaml configs/config.yaml
-cp .env.example .env
-chmod 600 .env                # keep the password file private
+scribe init                  # creates configs/config.yaml and .env (never overwrites)
 ```
 
 - In **`configs/config.yaml`**, set your topics under `topics:`. The file explains every other option.
@@ -125,7 +146,8 @@ chmod 600 .env                # keep the password file private
   SMTP_PASSWORD=your-16-letter-app-password
   ```
 
-Both files stay on your computer. They're in `.gitignore` and are never committed.
+Both files stay on your computer. They're in `.gitignore` and are never committed. Always run
+`scribe` from this folder (it looks for `configs/config.yaml` here).
 
 ### 4. Check and try it
 
@@ -152,6 +174,25 @@ On weekdays between 10:00 and 11:00 a popup asks whether Scribe may run:
 - **No answer:** the popup closes after 5 minutes and asks again 15 minutes later.
 
 Between 17:00 and 18:00 a notice says Scribe is done for the day. On Linux, `schedule install` prints the crontab lines to add instead.
+
+---
+
+## Run it in the cloud (no laptop needed)
+
+Scribe can run by itself every weekday from **GitHub Actions**, with the AI model
+(**Qwen3-30B-A3B** through vLLM) on **Kaggle's free T4 × 2 GPUs**, and the same email sent from
+GitHub. It costs nothing, needs no paid AI API, and no computer has to stay switched on.
+
+1. Fork this repository.
+2. Add six secrets in GitHub (Settings → Secrets and variables → Actions): `KAGGLE_USERNAME`,
+   `KAGGLE_KEY`, `SMTP_PASSWORD`, `SCRIBE_EMAIL_FROM`, `SCRIBE_EMAIL_TO` and `SCRIBE_CONFIG`
+   (the text of your `config.yaml`). Then add the variable `ENABLE_DIGEST = true`.
+3. Actions tab → **build-cache** → Run workflow (one time: saves the model on Kaggle, no GPU time).
+4. Actions tab → **daily-digest** → Run workflow with *smoke_test* ticked. You should get a short
+   digest email in about 15 minutes.
+
+From then on it starts by itself Mon–Fri at 09:00 IST. Full steps, costs and troubleshooting:
+[deploy/SETUP.txt](deploy/SETUP.txt).
 
 ---
 
@@ -186,6 +227,7 @@ After changing `schedule:`, run `scribe schedule install` again.
 
 | Symptom | What to do |
 |---|---|
+| "no config found" | Run `scribe init` in the folder you run Scribe from |
 | `scribe doctor` shows ✗ | It says what's missing: password, model or config |
 | "Email login failed" | Create a new Gmail app password and put it in `.env` |
 | The AI model isn't running | Scribe starts the Ollama app itself; otherwise open Ollama |
@@ -198,7 +240,8 @@ After changing `schedule:`, run `scribe schedule install` again.
 
 ```
 src/scribe/
-  cli.py            the `scribe` command
+  cli.py            the `scribe` command (init, run, doctor, test-email, schedule)
+  templates/        starter config.yaml and .env, written by `scribe init`
   pipeline.py       one run: find → filter → rank → summarize → folder + email
   scheduler.py      weekday popups and the background job
   config.py         settings and their defaults
@@ -207,7 +250,9 @@ src/scribe/
   delivery/         the daily folder, the card email, sending
   storage/          the local "already seen" database
 tests/              automated tests
-configs/            config.example.yaml (copy to config.yaml)
+configs/            config.example.yaml (`scribe init` writes a copy to config.yaml)
+deploy/             the free cloud run: Kaggle worker, email sender, setup guide
+assets/             the overview diagram (SVG, plus a 3200×1920 PNG for slides)
 ```
 
 ## Based on redpill
@@ -256,10 +301,3 @@ ruff check src tests
 ## License
 
 MIT. See [LICENSE](LICENSE).
-
-
-## Run it in the cloud (no laptop needed)
-
-Scribe can run on a schedule from GitHub Actions, with the AI model served on Kaggle's free
-GPUs (Qwen3-30B-A3B through vLLM on T4 x2), and the same email sent from GitHub. Nothing has to
-stay switched on. Setup steps, costs and caveats: [deploy/SETUP.txt](deploy/SETUP.txt).

@@ -1,6 +1,7 @@
 """
 cli.py — the `scribe` command.
 
+    scribe init                 create configs/config.yaml and .env in this folder
     scribe run                  run every topic now (folder + email)
     scribe run --dry-run        show what would be sent; nothing saved or sent
     scribe run --scheduled      what the weekday-morning job runs (popup first)
@@ -43,7 +44,8 @@ def _config_file(config_path: str | None) -> Path:
     for candidate in _CONFIG_CANDIDATES:
         if Path(candidate).exists():
             return Path(candidate)
-    sys.exit("ERROR: no config found — copy configs/config.example.yaml to configs/config.yaml.")
+    sys.exit("ERROR: no config found — run `scribe init` here (or copy configs/config.example.yaml "
+             "to configs/config.yaml).")
 
 
 def _cmd_run(args: argparse.Namespace) -> None:
@@ -117,7 +119,9 @@ def _doctor_checks(config_path: str | None) -> list[tuple[bool, str]]:
         add(os.environ.get("SMTP_PASSWORD"),
             "Gmail app password " + ("set in .env" if os.environ.get("SMTP_PASSWORD") else "is NOT set"))
         env_file = Path(find_dotenv(usecwd=True) or ".env")
-        if env_file.exists():
+        # Windows has no Unix permission bits (every file reports 0o666) and no chmod: files in
+        # your user folder are already private to your account there.
+        if env_file.exists() and os.name != "nt":
             private = (env_file.stat().st_mode & 0o077) == 0
             add(private, f"{env_file.name} readable only by you" if private
                 else f"{env_file} can be read by other users — run: chmod 600 {env_file}")
@@ -152,6 +156,31 @@ def _cmd_doctor(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+def _cmd_init(args: argparse.Namespace) -> None:
+    """Write a starter configs/config.yaml and .env into the current folder (never overwrites)."""
+    from importlib.resources import files
+
+    templates = files("scribe") / "templates"
+    targets = [(Path(args.config or "configs/config.yaml"), "config.example.yaml"), (Path(".env"), "env.example")]
+    for target, template in targets:
+        if target.exists():
+            print(f"• {target} already exists — left unchanged")
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text((templates / template).read_text(encoding="utf-8"), encoding="utf-8")
+        if target.name == ".env":
+            try:
+                target.chmod(0o600)                 # the password file: only you may read it
+            except OSError:
+                pass
+        print(f"✓ created {target}")
+    print("\nNext:\n"
+          "  1. configs/config.yaml : put your topics under `topics:`\n"
+          "  2. .env                : your email addresses and Gmail app password\n"
+          "  3. ollama pull qwen3:8b   (the free local AI model, one time)\n"
+          "  4. scribe doctor  →  scribe test-email  →  scribe run")
+
+
 def _cmd_test_email(args: argparse.Namespace) -> None:
     config = load_config(args.config)
     try:
@@ -176,6 +205,7 @@ def _build_parser() -> argparse.ArgumentParser:
         p.set_defaults(func=func)
         return p
 
+    command("init", _cmd_init, "Create configs/config.yaml and .env in this folder.")
     run = command("run", _cmd_run, "Run every topic now.")
     run.add_argument("--dry-run", action="store_true", help="show the result; save and send nothing")
     run.add_argument("--scheduled", action="store_true",
@@ -206,6 +236,13 @@ def _setup_file_logging(config_path: str | None) -> None:
 
 
 def main() -> None:
+    # Windows writes redirected output (a pipe, a log file, Task Scheduler) in an old code page with
+    # no ✓ / ✗ / →: print a stand-in character instead of crashing.
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(errors="replace")
+        except (AttributeError, ValueError):
+            pass
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s",
                         datefmt="%Y-%m-%d %H:%M:%S")
     # Secrets come from .env (project root under launchd); real env vars win.

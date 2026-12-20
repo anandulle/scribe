@@ -30,6 +30,8 @@ viz/
 *.jpeg
 *.svg
 *.drawio
+!assets/scribe-overview.svg
+!assets/scribe-overview.png
 *.ipynb
 .claude/
 CLAUDE.md

@@ -1,0 +1,164 @@
+# Scribe settings — copy to configs/config.yaml and edit.
+# Secrets (API keys, email password) go in .env, never in this file.
+
+# ---------------------------------------------------------------------------
+# WHAT to follow
+# ---------------------------------------------------------------------------
+# Your topics — just broad headings. The AI writes the specific searches
+# for each one (see auto_queries below), including related areas you might
+# not think to search for. You get one email with a section per topic.
+#
+# Optional per topic:
+#   search_queries  extra searches you always want included
+#   any other setting from this file, just for that topic (e.g. arxiv categories)
+topics:
+  - topic: "precision oncology"
+    arxiv:
+      categories: ["q-bio.QM", "q-bio.GN", "cs.LG"]
+
+  - topic: "AI in histopathology"
+    arxiv:
+      categories: ["cs.CV", "eess.IV", "cs.LG", "q-bio.QM"]
+
+  - topic: "cancer multi-omics"
+    arxiv:
+      categories: ["q-bio.GN", "q-bio.QM", "cs.LG"]
+
+# The AI turns each heading into specific searches, e.g. "precision oncology"
+# → liquid biopsy ctDNA, tumor-agnostic targeted therapy, molecular tumor boards …
+# They are saved in data/auto_queries.json and listed in every write-up.
+auto_queries:
+  enabled: true
+  count: 6                  # searches per topic (the heading itself is always searched too)
+  refresh_days: 7           # write fresh ones once a week
+
+# ---------------------------------------------------------------------------
+# WHERE to look
+# ---------------------------------------------------------------------------
+# Pick any of (all free, no key, unless noted):
+#   "pubmed"     PubMed — biomedical journals
+#   "europepmc"  Europe PMC — PubMed + bioRxiv/medRxiv preprints, with citation counts
+#   "openalex"   all journals (Nature, Cell, Lancet, JCO …), with citation counts
+#   "arxiv"      preprints in AI / computational biology
+#   "rss"        your own feeds — list them under rss.feeds
+# The same paper found in several places appears once.
+search_provider: ["pubmed", "europepmc", "openalex", "arxiv"]
+
+max_results_per_query: 10
+
+pubmed:
+  max_results: 20           # optional: NCBI_API_KEY in .env allows faster searching
+
+europepmc:
+  max_results: 20
+  include_preprints: true   # bioRxiv / medRxiv
+
+openalex:
+  max_results: 20
+  mailto: ""                # optional: your email gets you faster OpenAlex service
+
+arxiv:
+  # Subject areas (https://arxiv.org/category_taxonomy); each topic above sets its own.
+  categories: ["q-bio.QM", "q-bio.GN", "cs.LG", "cs.CV"]
+  max_results: 20
+
+rss:
+  feeds: []                 # e.g. a journal's RSS feed
+  max_items_per_feed: 30
+
+# ---------------------------------------------------------------------------
+# HOW recent
+# ---------------------------------------------------------------------------
+recency:
+  max_age_days: 3           # only items from the last N days (0 = no limit)
+  drop_undated: false       # also skip items with no publish date
+
+# ---------------------------------------------------------------------------
+# WHEN to run        (turn on with: scribe schedule install)
+# Mon–Fri 10–11 AM a popup asks before anything happens; 5–6 PM a popup
+# tells you Scribe is done for the day.
+# ---------------------------------------------------------------------------
+schedule:
+  enabled: true
+  days: ["mon", "tue", "wed", "thu", "fri"]   # Sat and Sun: completely off
+  time: "10:00"             # morning window start (24h clock) …
+  until: "11:00"            # … and end. Laptop opened in this window → you get a popup
+  check_every_minutes: 15   # how often it checks inside the window
+  ask_permission: true      # popup asks first; nothing runs until you click Start
+  ask_timeout_minutes: 5    # unanswered popup closes and asks again at the next check
+  evening_notice: "17:00"   # evening popup: "done for today, no more searching" …
+  evening_until: "18:00"    # … shown once, any time in this window
+  run_at_login: true        # also check right after you log in (still only inside a window)
+  network_wait_seconds: 180 # after you click Start, wait this long for Wi-Fi and the AI model
+  log_file: "data/scribe.log"
+
+# ---------------------------------------------------------------------------
+# THE EMAIL
+# ---------------------------------------------------------------------------
+# How the digest reaches you:
+#   "email"     Gmail (or any SMTP server) — the card-style email with the day's
+#               folder attached as a .zip. Needs SMTP_PASSWORD in .env
+#               (Gmail: an app password, https://myaccount.google.com/apppasswords).
+#   "mail_app"  macOS only: your Mac's Mail app sends a plain-text version.
+#               No password needed (macOS asks once to let Scribe use Mail).
+delivery_method: ["email"]
+
+email_config:
+  # Your addresses go in .env (SCRIBE_EMAIL_TO, SCRIBE_EMAIL_FROM), not here.
+  sender_name: "Reader's Digest"      # name shown as the sender
+  smtp_host: "smtp.gmail.com"
+  smtp_port: 465                      # 465 = SSL, 587 = STARTTLS
+  fallback: "mail_app"                # macOS: if Gmail fails, send via the Mail app instead
+
+# Every new paper is listed (ranked) in the day's folder; only the top few per
+# topic get an AI summary and go in the email.
+ranking:
+  top_n: 3                  # papers per topic summarized and shown in the email
+  candidates: 20            # best matches the AI rates (in ONE call) before picking the top 3
+  enrich: true              # look up journal impact + senior author's h-index (OpenAlex, free)
+  weights:                  # what "best" means — any numbers, balanced automatically
+    relevance: 0.35         # how closely it matches the topic (AI rating)
+    importance: 0.15        # how significant the contribution is (AI rating)
+    venue: 0.2              # journal impact (2-year mean citations; Nature ≈ 21)
+    group: 0.15             # research-group strength (senior author's h-index)
+    citations: 0.15         # times cited (brand-new papers usually have 0)
+
+digest:
+  folder: "digests"         # digests/2026/12/daily-digest-2026-12-07/ (+ README.md index)
+  attach: true              # attach the day's folder (.zip) to the email
+
+min_relevance_score: 0      # leave out items the AI rated below this (1–5; 0 = keep all)
+
+
+# ---------------------------------------------------------------------------
+# THE AI MODEL that writes the summaries
+# ---------------------------------------------------------------------------
+llm:
+  provider: "ollama"        # "ollama" (free, on your laptop), "openai" (any
+                            # OpenAI-compatible service) or "anthropic"
+  model: "qwen3:8b"         # for ollama: run `ollama pull qwen3:8b` once
+                            # (alternative: "deepseek-r1:8b" — similar quality, ~10x slower)
+  think: false              # false = answer directly (fast). true = reason first (slower)
+  keep_alive: "2m"          # unload if Scribe is idle for 2 minutes (e.g. a stuck run)
+  unload_after_run: true    # free the model's memory (~5 GB) as soon as a run ends
+  # base_url: ""            # only for a non-default server
+  # api_key_env: ""         # env var with the key for hosted providers,
+                            # e.g. OPENAI_API_KEY or ANTHROPIC_API_KEY
+  timeout_seconds: 300      # give up on a single summary after this long
+  max_output_tokens: 1500   # room for the answer (raised automatically if it runs out)
+  context_chars: 12000      # long articles are cut to this many characters
+
+# ---------------------------------------------------------------------------
+# STORAGE & HOUSEKEEPING (defaults are fine)
+# ---------------------------------------------------------------------------
+db_path: "data/scribe.db"   # with several topics each gets data/scribe_<topic>.db
+dedup_similarity_threshold: 0.85   # how alike two items must be to count as a repeat
+embedding_model: "all-MiniLM-L6-v2"   # changing this needs a fresh database
+
+extraction:
+  timeout_seconds: 10
+  max_workers: 5
+
+maintenance:
+  log_max_mb: 5
+  log_backups: 3

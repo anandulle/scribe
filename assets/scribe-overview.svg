@@ -1,0 +1,199 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 960" width="1600" height="960" role="img"
+     aria-labelledby="t d" font-family="Inter, 'Helvetica Neue', Helvetica, Arial, sans-serif">
+  <title id="t">How Scribe works</title>
+  <desc id="d">Your topics go through five steps: find, keep only new papers, rank, summarize the best, and
+    deliver an email digest. The AI model runs either on your laptop with Ollama or for free in the cloud
+    with GitHub Actions and a Kaggle GPU.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#5b6675"/>
+    </marker>
+    <filter id="shadow" x="-5%" y="-5%" width="110%" height="120%">
+      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-color="#1f2933" flood-opacity="0.10"/>
+    </filter>
+    <style>
+      .h1 { font-size: 34px; font-weight: 700; fill: #17202a; }
+      .sub { font-size: 17px; fill: #5b6675; }
+      .stage { font-size: 19px; font-weight: 700; fill: #ffffff; }
+      .num { font-size: 15px; font-weight: 700; fill: #2457c5; }
+      .body { font-size: 15px; fill: #2b3440; }
+      .muted { font-size: 14px; fill: #5b6675; }
+      .strong { font-size: 15px; font-weight: 700; fill: #17202a; }
+      .h2 { font-size: 21px; font-weight: 700; fill: #17202a; }
+      .panel-title { font-size: 18px; font-weight: 700; }
+      .box-title { font-size: 16px; font-weight: 700; fill: #17202a; }
+      .mono { font-family: 'JetBrains Mono', Consolas, Menlo, monospace; font-size: 14px; fill: #17202a; }
+      .card { fill: #ffffff; stroke: #d5dbe3; stroke-width: 1.5; }
+      .flow { stroke: #5b6675; stroke-width: 2.2; fill: none; marker-end: url(#arrow); }
+    </style>
+  </defs>
+
+  <rect width="1600" height="960" fill="#ffffff"/>
+
+  <!-- Title -->
+  <text x="40" y="62" class="h1">Scribe — your daily research digest</text>
+  <text x="40" y="94" class="sub">Broad topics in, the best new papers out: found, ranked and summarized by an AI model, then emailed every weekday morning.</text>
+
+  <!-- Input -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="150" width="200" height="250" rx="14" fill="#fff7e6" stroke="#f0c36d" stroke-width="1.5"/>
+  </g>
+  <text x="60" y="186" class="box-title">Your topics</text>
+  <text x="60" y="214" class="muted">broad headings only</text>
+  <rect x="60" y="234" width="160" height="30" rx="15" fill="#ffffff" stroke="#f0c36d"/>
+  <text x="140" y="254" class="body" text-anchor="middle">precision oncology</text>
+  <rect x="60" y="274" width="160" height="30" rx="15" fill="#ffffff" stroke="#f0c36d"/>
+  <text x="140" y="294" class="body" text-anchor="middle">AI in histopathology</text>
+  <rect x="60" y="314" width="160" height="30" rx="15" fill="#ffffff" stroke="#f0c36d"/>
+  <text x="140" y="334" class="body" text-anchor="middle">cancer multi-omics</text>
+  <text x="140" y="378" class="muted" text-anchor="middle">set once in config.yaml</text>
+
+  <!-- Five stages -->
+  <g filter="url(#shadow)">
+    <rect x="270" y="150" width="232" height="250" rx="14" class="card"/>
+    <rect x="532" y="150" width="232" height="250" rx="14" class="card"/>
+    <rect x="794" y="150" width="232" height="250" rx="14" class="card"/>
+    <rect x="1056" y="150" width="232" height="250" rx="14" class="card"/>
+    <rect x="1318" y="150" width="242" height="250" rx="14" class="card"/>
+  </g>
+  <!-- stage headers -->
+  <g>
+    <path d="M270,164 a14,14 0 0 1 14,-14 h204 a14,14 0 0 1 14,14 v34 h-232 z" fill="#2457c5"/>
+    <path d="M532,164 a14,14 0 0 1 14,-14 h204 a14,14 0 0 1 14,14 v34 h-232 z" fill="#2457c5"/>
+    <path d="M794,164 a14,14 0 0 1 14,-14 h204 a14,14 0 0 1 14,14 v34 h-232 z" fill="#2457c5"/>
+    <path d="M1056,164 a14,14 0 0 1 14,-14 h204 a14,14 0 0 1 14,14 v34 h-232 z" fill="#2457c5"/>
+    <path d="M1318,164 a14,14 0 0 1 14,-14 h214 a14,14 0 0 1 14,14 v34 h-242 z" fill="#0f766e"/>
+  </g>
+  <g>
+    <circle cx="296" cy="174" r="13" fill="#ffffff"/><text x="296" y="179" class="num" text-anchor="middle">1</text>
+    <text x="318" y="181" class="stage">Find</text>
+    <circle cx="558" cy="174" r="13" fill="#ffffff"/><text x="558" y="179" class="num" text-anchor="middle">2</text>
+    <text x="580" y="181" class="stage">Keep only new</text>
+    <circle cx="820" cy="174" r="13" fill="#ffffff"/><text x="820" y="179" class="num" text-anchor="middle">3</text>
+    <text x="842" y="181" class="stage">Rank</text>
+    <circle cx="1082" cy="174" r="13" fill="#ffffff"/><text x="1082" y="179" class="num" text-anchor="middle">4</text>
+    <text x="1104" y="181" class="stage">Summarize</text>
+    <circle cx="1344" cy="174" r="13" fill="#ffffff"/><text x="1344" y="179" class="num" fill="#0f766e" font-size="15" font-weight="700" text-anchor="middle">5</text>
+    <text x="1366" y="181" class="stage">Deliver</text>
+  </g>
+
+  <!-- 1 Find -->
+  <text x="290" y="232" class="strong">AI writes the searches</text>
+  <text x="290" y="256" class="body">for each topic, incl.</text>
+  <text x="290" y="276" class="body">related areas</text>
+  <text x="290" y="310" class="body">PubMed · Europe PMC</text>
+  <text x="290" y="332" class="body">OpenAlex · arXiv · RSS</text>
+  <text x="290" y="372" class="muted">free sources, no API keys</text>
+
+  <!-- 2 Keep only new -->
+  <text x="552" y="232" class="strong">Skips what you've seen</text>
+  <text x="552" y="256" class="body">same link, or same</text>
+  <text x="552" y="276" class="body">meaning (embeddings)</text>
+  <text x="552" y="310" class="body">history kept in a local</text>
+  <text x="552" y="332" class="body">SQLite database</text>
+  <text x="552" y="372" class="muted">recent papers only</text>
+
+  <!-- 3 Rank -->
+  <text x="814" y="232" class="strong">Every new paper scored</text>
+  <text x="814" y="258" class="body">AI relevance</text><text x="1006" y="258" class="muted" text-anchor="end">35%</text>
+  <text x="814" y="282" class="body">journal impact</text><text x="1006" y="282" class="muted" text-anchor="end">20%</text>
+  <text x="814" y="306" class="body">AI importance</text><text x="1006" y="306" class="muted" text-anchor="end">15%</text>
+  <text x="814" y="330" class="body">lab h-index</text><text x="1006" y="330" class="muted" text-anchor="end">15%</text>
+  <text x="814" y="354" class="body">citations</text><text x="1006" y="354" class="muted" text-anchor="end">15%</text>
+  <text x="814" y="382" class="muted">weights set in config</text>
+
+  <!-- 4 Summarize -->
+  <text x="1076" y="232" class="strong">Top 3 per topic</text>
+  <text x="1076" y="258" class="body">4–6 sentence summary</text>
+  <text x="1076" y="282" class="body">key findings · methods</text>
+  <text x="1076" y="306" class="body">limitations</text>
+  <text x="1076" y="330" class="body">why it matters</text>
+  <text x="1076" y="372" class="muted">by the AI model below</text>
+
+  <!-- 5 Deliver -->
+  <text x="1338" y="232" class="strong">Reader's Digest email</text>
+  <text x="1338" y="256" class="body">one card per paper</text>
+  <text x="1338" y="290" class="strong">+ daily folder (.zip)</text>
+  <text x="1338" y="314" class="body">every new paper ranked,</text>
+  <text x="1338" y="336" class="body">journals by impact</text>
+  <text x="1338" y="372" class="muted">nothing new → no email</text>
+
+  <!-- arrows between stages -->
+  <path d="M242,275 H266" class="flow"/>
+  <path d="M504,275 H528" class="flow"/>
+  <path d="M766,275 H790" class="flow"/>
+  <path d="M1028,275 H1052" class="flow"/>
+  <path d="M1290,275 H1314" class="flow"/>
+
+  <!-- link to "where the model runs" -->
+  <path d="M1172,400 V458" stroke="#8a94a3" stroke-width="2" stroke-dasharray="6 6" fill="none" marker-end="url(#arrow)"/>
+  <text x="1186" y="440" class="muted">steps 1, 3 and 4 use the AI model</text>
+
+  <!-- Where the model runs -->
+  <text x="40" y="494" class="h2">Where it runs — pick one</text>
+
+  <!-- Laptop panel -->
+  <g filter="url(#shadow)">
+    <rect x="40" y="516" width="520" height="364" rx="16" fill="#f0faf8" stroke="#9fd8cc" stroke-width="1.5"/>
+  </g>
+  <text x="66" y="556" class="panel-title" fill="#0f766e">A · On your laptop</text>
+  <text x="66" y="582" class="muted">macOS (popups) or Linux · Windows: run by hand</text>
+
+  <rect x="66" y="604" width="468" height="62" rx="10" fill="#ffffff" stroke="#9fd8cc"/>
+  <text x="86" y="631" class="box-title">Ollama · qwen3:8b</text>
+  <text x="86" y="653" class="muted">free local AI model, ~5 GB, unloaded after each run</text>
+
+  <rect x="66" y="680" width="468" height="62" rx="10" fill="#ffffff" stroke="#9fd8cc"/>
+  <text x="86" y="707" class="box-title">Weekday popup asks first</text>
+  <text x="86" y="729" class="muted">Start / Not today · weekends off</text>
+
+  <rect x="66" y="756" width="468" height="62" rx="10" fill="#ffffff" stroke="#9fd8cc"/>
+  <text x="86" y="783" class="box-title">Private by design</text>
+  <text x="86" y="805" class="muted">only search terms leave your machine</text>
+
+  <text x="66" y="852" class="mono">scribe init → scribe doctor → scribe run</text>
+
+  <!-- Cloud panel -->
+  <g filter="url(#shadow)">
+    <rect x="590" y="516" width="970" height="364" rx="16" fill="#f3f2fd" stroke="#bcb7f0" stroke-width="1.5"/>
+  </g>
+  <text x="616" y="556" class="panel-title" fill="#4338ca">B · In the cloud — free, no computer switched on</text>
+  <text x="616" y="582" class="muted">starts by itself Mon–Fri at 09:00 IST · no paid AI API · secrets stay in GitHub</text>
+
+  <!-- cloud boxes -->
+  <g filter="url(#shadow)">
+    <rect x="616" y="608" width="280" height="196" rx="12" fill="#ffffff" stroke="#bcb7f0" stroke-width="1.5"/>
+    <rect x="936" y="608" width="290" height="196" rx="12" fill="#ffffff" stroke="#bcb7f0" stroke-width="1.5"/>
+    <rect x="1266" y="608" width="270" height="196" rx="12" fill="#ffffff" stroke="#bcb7f0" stroke-width="1.5"/>
+  </g>
+  <text x="636" y="640" class="box-title">GitHub Actions</text>
+  <text x="636" y="664" class="muted">scheduler</text>
+  <text x="636" y="696" class="body">uploads your config and</text>
+  <text x="636" y="718" class="body">seen-papers history to a</text>
+  <text x="636" y="740" class="body">private Kaggle dataset</text>
+  <text x="636" y="780" class="muted">then starts the GPU run</text>
+
+  <text x="956" y="640" class="box-title">Kaggle GPU · T4 × 2</text>
+  <text x="956" y="664" class="muted">free weekly GPU hours</text>
+  <text x="956" y="696" class="body">vLLM serves Qwen3-30B-A3B</text>
+  <text x="956" y="718" class="body">(model kept on Kaggle,</text>
+  <text x="956" y="740" class="body">not re-downloaded)</text>
+  <text x="956" y="780" class="muted">runs Scribe, keeps the email</text>
+
+  <text x="1286" y="640" class="box-title">GitHub Actions</text>
+  <text x="1286" y="664" class="muted">courier</text>
+  <text x="1286" y="696" class="body">sends the email (Gmail),</text>
+  <text x="1286" y="718" class="body">then saves the history</text>
+  <text x="1286" y="740" class="body">to the state branch</text>
+  <text x="1286" y="780" class="muted">failed send → nothing lost</text>
+
+  <path d="M898,706 H932" class="flow"/>
+  <path d="M1228,706 H1262" class="flow"/>
+
+  <text x="616" y="852" class="muted">Kaggle never sees your email password · the model cache is built once on Kaggle CPUs (no GPU time)</text>
+
+  <!-- footer -->
+  <line x1="40" y1="912" x2="1560" y2="912" stroke="#e3e7ec"/>
+  <text x="40" y="940" class="muted">Scribe · MIT license · built on redpill</text>
+  <text x="1560" y="940" class="muted" text-anchor="end">github.com/anandulle/scribe</text>
+</svg>
