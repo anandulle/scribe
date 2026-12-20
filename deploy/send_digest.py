@@ -62,6 +62,11 @@ def main(out: Path) -> int:
         print(f"Sent: {mail['subject']}")
         return 0
     print("ERROR: " + " | ".join(errors), file=sys.stderr)
+    if any("while logging in" in e for e in errors):
+        # Gmail answers a wrong app password by dropping the connection, not with "535 bad password".
+        print("Gmail refused the login. Make a new app password (myaccount.google.com/apppasswords) "
+              "while signed in to the SAME Gmail as SCRIBE_EMAIL_FROM, save it as SMTP_PASSWORD, "
+              "and re-run with resend_last ticked (no GPU).", file=sys.stderr)
     return 1
 
 
