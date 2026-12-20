@@ -620,10 +620,37 @@
     $("hdr_name").textContent = login || ""; $("hdr_avatar").textContent = login ? login.charAt(0) : "?";
   }
   $("hdr_signin").onclick = function () {
-    var box = $("connect"); box.scrollIntoView({ behavior: "smooth", block: "center" });
-    var t = $("token"); if (t && !t.closest(".hidden")) { setTimeout(function () { t.focus({ preventScroll: true }); }, 500); }
+    goSetup();
+    setTimeout(function () {
+      $("connect").scrollIntoView({ behavior: "smooth", block: "center" });
+      var t = $("token"); if (t && !t.closest(".hidden")) { t.focus({ preventScroll: true }); }
+    }, 120);
   };
   $("hdr_signout").onclick = function () { forgetToken(); window.scrollTo({ top: 0, behavior: "smooth" }); };
+
+  // ---- two views in one page: the landing page, and the setup (#setup) ----
+  function goSetup() { if (location.hash !== "#setup") { location.hash = "#setup"; } else { route(); } }
+  function route() {
+    var h = location.hash, setup = h === "#setup" || h === "#topics";
+    show("landing", !setup); show("setupview", setup);
+    var navb = $("nav_setup"); if (navb) { navb.classList.toggle("hidden", setup); }
+    if (setup) { window.scrollTo(0, 0); return; }
+    var target = h.length > 1 ? document.getElementById(h.slice(1)) : null;
+    if (target) { target.scrollIntoView(); } else { window.scrollTo(0, 0); }
+  }
+  window.addEventListener("hashchange", route);
+  route();
+
+  function countUp(el) {
+    var end = parseInt(el.getAttribute("data-count"), 10), t0 = null;
+    if (!end) { return; }
+    function tick(t) {
+      if (t0 === null) { t0 = t; }
+      var k = Math.min(1, (t - t0) / 1100); el.textContent = String(Math.round(end * (1 - Math.pow(1 - k, 3))));
+      if (k < 1) { window.requestAnimationFrame(tick); }
+    }
+    window.requestAnimationFrame(tick);
+  }
 
   (function scrollMotion() {
     var calm = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -634,13 +661,22 @@
       bar.style.setProperty("--p", Math.min(1, y / max).toFixed(4));
       if (!calm) { bar.style.setProperty("--sy", String(Math.min(y, 1400))); }
       if (head) { head.classList.toggle("scrolled", y > 24); }
+      var tl = document.querySelector(".timeline");
+      if (tl && tl.offsetParent !== null) {
+        var r = tl.getBoundingClientRect(), k = (window.innerHeight * 0.6 - r.top) / Math.max(1, r.height);
+        tl.style.setProperty("--tl", Math.max(0, Math.min(1, k)).toFixed(4));
+      }
     }
     window.addEventListener("scroll", function () { if (!pending) { pending = true; window.requestAnimationFrame(frame); } }, { passive: true });
     frame();
     var items = Array.prototype.slice.call(document.querySelectorAll(".reveal"));
-    if (calm || !("IntersectionObserver" in window)) { items.forEach(function (el) { el.classList.add("in"); }); return; }
+    if (calm || !("IntersectionObserver" in window)) { items.forEach(function (el) { el.classList.add("in"); }); bar.style.setProperty("--tl", "1"); return; }
     var io = new IntersectionObserver(function (entries) {
-      entries.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add("in"); io.unobserve(e.target); } });
+      entries.forEach(function (e) {
+        if (!e.isIntersecting) { return; }
+        e.target.classList.add("in"); io.unobserve(e.target);
+        Array.prototype.forEach.call(e.target.querySelectorAll("[data-count]"), countUp);
+      });
     }, { threshold: 0.12, rootMargin: "0px 0px -6% 0px" });
     items.forEach(function (el) { io.observe(el); });
     // app sections glide in too
@@ -670,7 +706,7 @@
     show("view_setup", name === "setup"); show("view_topics", name === "topics");
     show("saved", false); show("form", true); show("intro", false);
     if (ui.info) { renderSets(); }
-    if (typeof location !== "undefined") { try { history.replaceState(null, "", name === "topics" ? "#topics" : location.pathname); } catch (e) { /* file:// */ } }
+    if (typeof location !== "undefined") { try { history.replaceState(null, "", "#setup"); } catch (e) { /* file:// */ } }
     var anchor = $("start"); if (anchor && anchor.scrollIntoView) { anchor.scrollIntoView({ behavior: "smooth" }); }
   }
 
