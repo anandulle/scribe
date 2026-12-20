@@ -16,7 +16,12 @@ import yaml
 
 
 def build(raw: str, smoke: bool) -> dict:
-    cfg = yaml.safe_load(raw)
+    try:
+        cfg = yaml.safe_load(raw)
+    except yaml.YAMLError as exc:            # never echo the text: this log is public, the topics are private
+        mark = getattr(exc, "problem_mark", None)
+        where = f" at line {mark.line + 1}, column {mark.column + 1}" if mark else ""
+        raise SystemExit(f"ERROR: SCRIBE_CONFIG is not valid YAML{where}.") from None
     if not isinstance(cfg, dict) or not cfg.get("topics"):
         raise SystemExit("ERROR: SCRIBE_CONFIG is empty or has no 'topics'.")
     cfg["delivery_method"] = ["markdown"]

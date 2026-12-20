@@ -600,3 +600,25 @@ def test_history_round_trip_through_the_results_repository(tmp_path, monkeypatch
     assert _ls(bare, "state") == ["state/scribe/data/scribe_topic.db"]   # logs are not history
     assert save_result.main(["--load-state", str(tmp_path / "s1")]) == 0
     assert (tmp_path / "s1" / "data" / "scribe_topic.db").read_text() == "db"
+
+
+def test_a_failed_or_stale_kaggle_run_fails_the_step_instead_of_passing_as_no_news(tmp_path, monkeypatch):
+    bare = _bare(tmp_path)
+    monkeypatch.setattr(save_result, "RESULTS_REPO", str(bare))
+    output = tmp_path / "gh_output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    out = _sent_out(tmp_path)
+    (out / "result.json").write_text(json.dumps({"status": "failed", "exit_code": 1}))
+    assert save_result.main([str(out)]) == 1                       # a red run, not "no new papers"
+    (out / "result.json").write_text(json.dumps({"status": "ok", "token": "yesterday"}))
+    monkeypatch.setenv("TOKEN", "today")
+    assert save_result.main([str(out)]) == 1                       # someone else's output is never saved as today's
+    assert not _ls(bare, "scribe")
+    (out / "result.json").unlink()
+    assert save_result.main([str(out)]) == 1
+
+
+def test_a_broken_topics_secret_never_prints_its_text(capsys):
+    with pytest.raises(SystemExit) as err:
+        prepare_config.build('topics:\n  - topic: "unclosed SECRET-TOPIC\n', smoke=False)
+    assert "SECRET-TOPIC" not in str(err.value) and "line" in str(err.value)

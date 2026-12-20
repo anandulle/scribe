@@ -6,7 +6,8 @@ tensor-parallel over both T4s), run one normal `scribe run` against it, and leav
 /kaggle/working (everything there is downloaded by the workflow):
 
     result.json   {"status": "ok" | "failed", "exit_code": N, "model": "...", "minutes": M}
-    email.json    the exact email Scribe built (+ its .zip): GitHub Actions sends it
+    email.json    the exact email Scribe built (+ its .zip): saved to the private results repository by
+                  deploy/save_result.py (emailed from GitHub Actions only if saving fails or on a re-send)
     data/         the updated "papers already seen" database (+ auto_queries.json)
     digests/      the day's digest folder and index
     vllm.log.txt  the tail of the model server's log, for debugging

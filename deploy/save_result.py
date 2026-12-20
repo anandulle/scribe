@@ -35,6 +35,14 @@ def results_url() -> str:
     return f"git@github.com:{repo}.git"
 
 
+def known_hosts(path: Path) -> str:
+    """GitHub's SSH host keys, read from its API over verified HTTPS: a push can only ever reach GitHub."""
+    import urllib.request
+    keys = json.loads(urllib.request.urlopen("https://api.github.com/meta", timeout=30).read())["ssh_keys"]
+    path.write_text("".join(f"github.com {k}\n" for k in keys), encoding="utf-8")
+    return f"-o StrictHostKeyChecking=yes -o UserKnownHostsFile={path}"
+
+
 @contextlib.contextmanager
 def checkout(key: str):
     """A fresh shallow clone of the results repository, and a git() for it."""
@@ -44,8 +52,7 @@ def checkout(key: str):
             key_file = Path(tmp) / "key"
             key_file.write_text(key.strip() + "\n", encoding="utf-8")
             key_file.chmod(0o600)
-            env["GIT_SSH_COMMAND"] = (f"ssh -i {key_file} -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new "
-                                      "-o UserKnownHostsFile=/dev/null")
+            env["GIT_SSH_COMMAND"] = f"ssh -i {key_file} -o IdentitiesOnly=yes {known_hosts(Path(tmp) / 'known_hosts')}"
         repo = Path(tmp) / "repo"
 
         def git(*a, check=True):
@@ -121,7 +128,24 @@ def save(folder: Path, where: str, key: str, message: str) -> str:
     return where
 
 
+def check_result(out: Path) -> str | None:
+    """Why this output must not be saved (a failed or stale Kaggle run), or None when it is this run's and fine."""
+    try:
+        result = json.loads((out / "result.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return "the Kaggle run left no result.json (it did not finish)"
+    expected = os.environ.get("TOKEN", "")
+    if expected and result.get("token") != expected:
+        return "the Kaggle output is from an earlier run, not this one"
+    if result.get("status") != "ok":
+        return f"the Kaggle run failed (exit {result.get('exit_code')})"
+    return None
+
+
 def save_digest(out: Path, key: str) -> bool:
+    problem = check_result(out)
+    if problem:
+        raise RuntimeError(problem)
     smoke = os.environ.get("SMOKE", "") == "true"
     with tempfile.TemporaryDirectory() as tmp:
         folder = result_folder(out, Path(tmp) / "digest", smoke)
@@ -132,6 +156,7 @@ def save_digest(out: Path, key: str) -> bool:
         where = save(folder, f"scribe/{day}{'-smoke' if smoke else ''}", key, "scribe: digest")
     print(f"Saved the digest ({where}); the publisher emails the link and code.")
     return True
+
 
 
 # ---- the seen-papers history ------------------------------------------------------------------------------
@@ -180,13 +205,19 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     key = os.environ.get("RESULTS_DEPLOY_KEY", "")
     if not key.strip() and not RESULTS_REPO:
-        print("No RESULTS_DEPLOY_KEY: nothing kept in the results repository.", file=sys.stderr)
+        print("RESULTS_DEPLOY_KEY is not set: the private results repository is required (see deploy/SETUP.txt).",
+              file=sys.stderr)
         _output("saved", "false")
         return 1 if (args.load_state or args.save_state) else 0
     if args.load_state:
         return load_state(args.folder, key)
     if args.save_state:
         return save_state(args.folder, key)
+    problem = check_result(args.folder)
+    if problem:                                   # nothing to deliver: fail loudly (no green run without a digest)
+        print(f"ERROR: {problem}.", file=sys.stderr)
+        _output("saved", "true")                  # do not email an old or failed output as today's
+        return 1
     try:
         saved = save_digest(args.folder, key)
     except Exception as exc:  # noqa: BLE001 - the next step emails the digest instead

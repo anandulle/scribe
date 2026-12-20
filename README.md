@@ -179,22 +179,16 @@ Between 17:00 and 18:00 a notice says Scribe is done for the day. On Linux, `sch
 
 ## Run it in the cloud (no laptop needed)
 
-Scribe can run by itself every weekday from **GitHub Actions**, with the AI model
-(**Qwen3-30B-A3B** through vLLM) on **Kaggle's free T4 × 2 GPUs**, and the same email sent from
-GitHub. It costs nothing, needs no paid AI API, and no computer has to stay switched on.
+Scribe can run by itself every weekday from **GitHub Actions**, with the AI model (**Qwen3-30B-A3B** through
+vLLM) on **Kaggle's free T4 × 2 GPUs**. It costs nothing, needs no paid AI API, and no computer has to stay on.
+**Everything it makes stays private:** each digest is saved in your private results repository, and an email
+brings a link and a one-time code that opens it in any browser.
 
-1. Fork this repository.
-2. Add six secrets in GitHub (Settings → Secrets and variables → Actions): `KAGGLE_USERNAME`,
-   `KAGGLE_KEY`, `SMTP_PASSWORD`, `SCRIBE_EMAIL_FROM`, `SCRIBE_EMAIL_TO` and `SCRIBE_CONFIG`
-   (the text of your `config.yaml`). Then add the variable `ENABLE_DIGEST = true`.
-3. Actions tab → **build-cache** → Run workflow (one time: saves the model on Kaggle, no GPU time).
-4. Actions tab → **daily-digest** → Run workflow with *smoke_test* ticked. You should get a short
-   digest email in about 15 minutes.
-
-From then on it starts by itself Mon–Fri at 09:00 IST. To start a run yourself, or see how the last ones
-went, from your phone or any browser: **[Research Runner](https://anandulle.github.io/research-runner/)**
-(one tap; it uses a GitHub token kept only in your browser). Full steps, costs and troubleshooting:
-[deploy/SETUP.txt](deploy/SETUP.txt).
+The easiest way is **[Research Runner](https://github.com/anandulle/research-runner)**: `python setup/setup.py`
+copies this repository, creates your private results repository and sets every secret. To do it by hand,
+follow [deploy/SETUP.txt](deploy/SETUP.txt) (seven secrets including `RESULTS_DEPLOY_KEY`, and the variable
+`ENABLE_DIGEST = true`). Then run the **daily-digest** workflow once with *smoke_test* ticked; after that it
+starts by itself Mon–Fri at 09:00 IST, and your Research Runner site shows each run's status.
 
 ---
 
