@@ -46,6 +46,25 @@ def find_input(name: str) -> Path | None:
     return Path(hits[0]) if hits else None
 
 
+def prepare_inputs(cfg_file: Path) -> None:
+    """Dataset files -> Scribe's working root: config.yaml to configs/, the rest to data/."""
+    (RUN / "configs").mkdir(parents=True, exist_ok=True)
+    (RUN / "data").mkdir(parents=True, exist_ok=True)
+    shutil.copy(cfg_file, RUN / "configs" / "config.yaml")
+    for f in cfg_file.parent.iterdir():            # every other top-level file is "data"
+        if f.is_file() and f.name not in {"config.yaml", "dataset-metadata.json"}:
+            shutil.copy(f, RUN / "data" / f.name)
+
+
+def collect_outputs() -> None:
+    """Working root -> /kaggle/working/out: the saved state and the digest folder."""
+    for sub in ("data", "digests"):
+        if (RUN / sub).exists():
+            shutil.copytree(RUN / sub, OUT / sub, dirs_exist_ok=True)
+    for log in (OUT / "data").glob("*.log"):       # logs stay out of the saved state
+        log.unlink()
+
+
 def main() -> int:
     OUT.mkdir(parents=True, exist_ok=True)
     sh("nvidia-smi -L || echo 'NO GPU VISIBLE'", check=False)
@@ -56,12 +75,7 @@ def main() -> int:
         finish("failed", 2)
         print("config.yaml missing from the scribe-state dataset", file=sys.stderr)
         return 0
-    (RUN / "configs").mkdir(parents=True, exist_ok=True)
-    (RUN / "data").mkdir(parents=True, exist_ok=True)
-    shutil.copy(cfg_file, RUN / "configs" / "config.yaml")
-    for f in cfg_file.parent.iterdir():            # every other top-level file is "data"
-        if f.is_file() and f.name not in {"config.yaml", "dataset-metadata.json"}:
-            shutil.copy(f, RUN / "data" / f.name)
+    prepare_inputs(cfg_file)
 
     # ---- Scribe ---------------------------------------------------------------------------
     if not SRC.exists():
@@ -97,11 +111,7 @@ def main() -> int:
     sh("ollama ps || true", check=False, env=env)
 
     # ---- collect results ------------------------------------------------------------------
-    for sub in ("data", "digests"):
-        if (RUN / sub).exists():
-            shutil.copytree(RUN / sub, OUT / sub, dirs_exist_ok=True)
-    for log in (OUT / "data").glob("*.log"):       # logs stay out of the saved state
-        log.unlink()
+    collect_outputs()
     finish("ok" if result.returncode == 0 else "failed", result.returncode, model)
     return 0
 

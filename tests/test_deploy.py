@@ -124,3 +124,73 @@ def test_send_digest_smtp_error_fails_so_state_is_not_saved(tmp_path, monkeypatc
         raise DeliveryError("login failed")
     monkeypatch.setattr(send_digest, "send_smtp", boom)
     assert send_digest.main(_out(tmp_path)) == 1
+
+
+# ---- kaggle_run: the file hand-off that does not need Kaggle -------------------------
+
+kaggle_run = _load("kaggle_run")
+
+
+def _point_kaggle_dirs(monkeypatch, tmp_path):
+    monkeypatch.setattr(kaggle_run, "RUN", tmp_path / "run")
+    monkeypatch.setattr(kaggle_run, "OUT", tmp_path / "out")
+    (tmp_path / "out").mkdir()
+
+
+def test_dataset_files_land_where_scribe_expects(tmp_path, monkeypatch):
+    _point_kaggle_dirs(monkeypatch, tmp_path)
+    ds = tmp_path / "ds"
+    ds.mkdir()
+    for name in ("config.yaml", "scribe_x.db", "auto_queries.json", "dataset-metadata.json"):
+        (ds / name).write_text(name)
+    kaggle_run.prepare_inputs(ds / "config.yaml")
+    run = tmp_path / "run"
+    assert (run / "configs" / "config.yaml").read_text() == "config.yaml"
+    assert sorted(p.name for p in (run / "data").iterdir()) == ["auto_queries.json", "scribe_x.db"]
+
+
+def test_outputs_keep_state_and_digests_but_not_logs(tmp_path, monkeypatch):
+    _point_kaggle_dirs(monkeypatch, tmp_path)
+    run = tmp_path / "run"
+    (run / "data").mkdir(parents=True)
+    (run / "digests" / "2026" / "12").mkdir(parents=True)
+    (run / "data" / "scribe_x.db").write_text("db")
+    (run / "data" / "scribe.log").write_text("log")
+    (run / "digests" / "2026" / "12" / "d.zip").write_text("zip")
+    kaggle_run.collect_outputs()
+    out = tmp_path / "out"
+    assert (out / "data" / "scribe_x.db").exists() and not (out / "data" / "scribe.log").exists()
+    assert (out / "digests" / "2026" / "12" / "d.zip").exists()
+
+
+def test_finish_always_leaves_a_result_for_the_sender(tmp_path, monkeypatch):
+    _point_kaggle_dirs(monkeypatch, tmp_path)
+    kaggle_run.finish("failed", 3, "m")
+    assert json.loads((tmp_path / "out" / "result.json").read_text()) == {
+        "status": "failed", "exit_code": 3, "model": "m"}
+
+
+# ---- the workflow itself: guards that protect your secrets and your data ---------------
+
+WORKFLOW = yaml.safe_load(
+    (DEPLOY.parent / ".github" / "workflows" / "daily-digest.yml").read_text(encoding="utf-8"))
+STEPS = WORKFLOW["jobs"]["digest"]["steps"]
+
+
+def _step(prefix):
+    return next(i for i, s in enumerate(STEPS) if s.get("name", "").startswith(prefix))
+
+
+def test_workflow_is_off_until_enabled_and_never_runs_on_pull_requests():
+    assert "vars.ENABLE_DIGEST" in WORKFLOW["jobs"]["digest"]["if"]
+    assert set(WORKFLOW[True]) == {"schedule", "workflow_dispatch"}    # YAML reads `on:` as True
+
+
+def test_workflow_sends_email_before_saving_state():
+    assert _step("Email the digest") < _step("Save state")
+    assert "smoke_test" in STEPS[_step("Save state")]["if"]            # a smoke test saves nothing
+
+
+def test_workflow_never_pastes_a_secret_into_a_shell_command():
+    for step in STEPS:
+        assert "secrets." not in step.get("run", ""), step.get("name")
