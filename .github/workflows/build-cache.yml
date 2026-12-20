@@ -1,0 +1,82 @@
+name: build-cache
+
+# One-time (and after changing the model or the vLLM version): save the model files and the vLLM
+# wheels on Kaggle as the outputs of two CPU-only notebooks, so the daily run attaches them instead
+# of downloading ~17 GB + vLLM every morning. Uses no GPU quota. The daily run works without these
+# (it downloads as before), so this can fail or be skipped without breaking the digest.
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: build-cache
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  cache:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [model, wheels]
+    env:
+      KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+      KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+      CACHE_MODEL: Qwen/Qwen3-30B-A3B-GPTQ-Int4    # must match DEFAULT_MODELS[0] in deploy/kaggle_run.py
+      VLLM_VERSION: "0.35.0"                       # must match daily-digest.yml
+      KIND: ${{ matrix.kind }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install tools
+        run: pip install kaggle six
+
+      - name: Kaggle login check
+        run: |
+          if [ "${KAGGLE_KEY#KGAT_}" != "$KAGGLE_KEY" ]; then
+            echo "KAGGLE_API_TOKEN=$KAGGLE_KEY" >> "$GITHUB_ENV"; export KAGGLE_API_TOKEN="$KAGGLE_KEY"
+          fi
+          if ! out=$(kaggle kernels list --mine --page-size 1 2>&1) || echo "$out" | grep -q "Authentication required"; then
+            echo "Kaggle rejected the login (HTTP 401): check the KAGGLE_USERNAME / KAGGLE_KEY values saved in GitHub."; exit 1
+          fi
+          echo "Kaggle login works"
+
+      - name: Build the cache on Kaggle (CPU)
+        run: |
+          ID="$KAGGLE_USERNAME/scribe-cache-$KIND"
+          mkdir -p kdir
+          python - <<'PY'
+          import json, os
+          u, kind = os.environ["KAGGLE_USERNAME"], os.environ["KIND"]
+          job = {"kind": kind, "model": os.environ["CACHE_MODEL"], "vllm_version": os.environ["VLLM_VERSION"],
+                 "repo": f"https://github.com/{os.environ['GITHUB_REPOSITORY']}.git", "sha": os.environ["GITHUB_SHA"]}
+          src = open("deploy/kaggle_cache.py", encoding="utf-8").read()
+          assert src.count("CACHE_JOB = {}") == 1
+          open("kdir/kaggle_cache.py", "w", encoding="utf-8").write(src.replace("CACHE_JOB = {}", f"CACHE_JOB = {job!r}", 1))
+          json.dump({"id": f"{u}/scribe-cache-{kind}", "title": f"scribe-cache-{kind}",
+                     "code_file": "kaggle_cache.py", "language": "python", "kernel_type": "script",
+                     "is_private": "true", "enable_gpu": "false", "enable_internet": "true",
+                     "dataset_sources": [], "competition_sources": [], "kernel_sources": []},
+                    open("kdir/kernel-metadata.json", "w"))
+          PY
+          kaggle kernels push -p kdir
+          sleep 60
+          for i in $(seq 1 110); do
+            s=$(kaggle kernels status "$ID" 2>&1 || true); echo "$s"
+            if echo "$s" | grep -qiE 'COMPLETE|ERROR|CANCEL'; then break; fi
+            sleep 60
+          done
+          # Only the small files: the log and the marker, never the 17 GB of model files.
+          mkdir -p out
+          kaggle kernels output "$ID" -p out -o --file-pattern '(\.log|scribe-cache\.json)$' || true
+          ls -la out
+          cat out/*.log 2>/dev/null | tail -n 40 || true
+          echo "$s" | grep -qi COMPLETE || { echo "The $KIND cache notebook did not complete"; exit 1; }
+          python -c "import json; m=json.load(open('out/scribe-cache.json')); print(m['kind'], len(m['files']), 'files', round(sum(m['files'].values())/1e9, 2), 'GB')"
