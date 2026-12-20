@@ -65,7 +65,7 @@ def on_kaggle() -> bool:
 def save_result(status: str, code: int = 0, **extra) -> None:
     WORK.mkdir(parents=True, exist_ok=True)
     (WORK / "result.json").write_text(json.dumps(
-        {"status": status, "exit_code": code, "minutes": minutes(), **extra}), encoding="utf-8")
+        {"status": status, "exit_code": code, "minutes": minutes(), "token": TOKEN, **extra}), encoding="utf-8")
     print(f"== {status} (exit {code}) ==", flush=True)
 
 

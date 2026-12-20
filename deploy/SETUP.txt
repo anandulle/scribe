@@ -25,6 +25,8 @@ One-time steps (you do these; credentials are never entered by anyone but you)
      SMTP_PASSWORD      the Gmail app password
      SCRIBE_EMAIL_FROM  the Gmail address that sends the digest
      SCRIBE_EMAIL_TO    where the digest goes
+     RESULTS_DEPLOY_KEY private half of a write-enabled deploy key on your private research-results
+                        repo (saves each digest for Research Runner; without it, only the email is sent)
      SCRIBE_CONFIG      the whole text of your own configs/config.yaml (your topics and
                         settings; deploy/config.kaggle.example.yaml is a starting point)
 5. Same page -> Variables -> New variable:  ENABLE_DIGEST = true

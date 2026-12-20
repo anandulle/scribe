@@ -51,6 +51,14 @@ def result_folder(out: Path, dest: Path, smoke: bool) -> Path | None:
     return dest
 
 
+def _same_digest(saved: Path, new: Path) -> bool:
+    """Is this the same digest again (re-saved after a retry), not a different run of the same day?"""
+    try:
+        return (saved / "email.html").read_bytes() == (new / "email.html").read_bytes()
+    except OSError:
+        return False
+
+
 def save(folder: Path, where: str, key: str, message: str, attempts: int = 3) -> None:
     """Push folder to <where> in research-results (rebase and retry: EnGuru-lite may push at the same time)."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -68,6 +76,11 @@ def save(folder: Path, where: str, key: str, message: str, attempts: int = 3) ->
         git("config", "user.name", "research-bot")
         git("config", "user.email", "research-bot@users.noreply.github.com")
         target = repo / where
+        n = 2
+        while target.exists() and not _same_digest(target, folder):   # another run of the same day: keep both
+            target = repo / f"{where}-{n}"
+            n += 1
+        where = target.relative_to(repo).as_posix()
         shutil.rmtree(target, ignore_errors=True)
         shutil.copytree(folder, target)
         git("add", "-A", where)
@@ -77,8 +90,11 @@ def save(folder: Path, where: str, key: str, message: str, attempts: int = 3) ->
         for i in range(attempts):
             if git("push", "-q", "origin", "HEAD", check=False).returncode == 0:
                 return
-            git("pull", "-q", "--rebase", "origin", "HEAD", check=False)
-            time.sleep(3 * (i + 1))
+            if i + 1 < attempts:                      # someone else pushed first: replay on top and retry
+                time.sleep(3 * (i + 1))
+                if git("pull", "-q", "--rebase", "origin", "HEAD", check=False).returncode != 0:
+                    git("rebase", "--abort", check=False)
+                    break
         raise RuntimeError("could not push to research-results")
 
 

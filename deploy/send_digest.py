@@ -27,6 +27,11 @@ def main(out: Path) -> int:
         print("ERROR: no result.json — the Kaggle run did not finish.", file=sys.stderr)
         return 1
     result = json.loads(result_file.read_text(encoding="utf-8"))
+    expected = os.environ.get("TOKEN", "")
+    if expected and os.environ.get("RESEND") != "true" and result.get("token") != expected:
+        print("ERROR: the Kaggle output is from an earlier run, not this one (Kaggle did not run this job).",
+              file=sys.stderr)
+        return 1
     if result.get("status") != "ok":
         print(f"ERROR: Kaggle run failed (exit {result.get('exit_code')}).", file=sys.stderr)
         return 1

@@ -33,7 +33,7 @@ jobs:
     # so the schedule does not fail every weekday before setup is finished.
     if: ${{ vars.ENABLE_DIGEST == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 150
+    timeout-minutes: 180          # worst case: 15 min dataset + Kaggle queue + 120 min run + download
     env:
       KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
       KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
@@ -159,13 +159,18 @@ jobs:
                      "competition_sources": [], "kernel_sources": os.environ["CACHES"].split()},
                     open("kdir/kernel-metadata.json", "w"))
           PY
-          kaggle kernels push -p kdir -t "$LIMIT" --accelerator "$KAGGLE_ACCELERATOR"
+          out=$(kaggle kernels push -p kdir -t "$LIMIT" --accelerator "$KAGGLE_ACCELERATOR" 2>&1) || true
+          echo "$out"
+          # The CLI prints Kaggle's refusals (e.g. a GPU or quota limit) but still exits 0: stop here.
+          if echo "$out" | grep -qi "error"; then echo "Kaggle did not start the run"; exit 1; fi
           sleep 60
           for i in $(seq 1 130); do                # up to ~2 hours
             s=$(kaggle kernels status "$KAGGLE_USERNAME/scribe-run" 2>&1 || true); echo "$s"
-            if echo "$s" | grep -qiE 'COMPLETE|ERROR|CANCEL'; then break; fi
+            # Only Kaggle's own end states (a CLI hiccup like "500 Server Error" must not end the wait).
+            if echo "$s" | grep -qE 'KernelWorkerStatus\.(COMPLETE|ERROR|CANCEL)'; then done_=1; break; fi
             sleep 60
           done
+          [ "${done_:-}" = 1 ] || { echo "Kaggle did not finish within the time limit"; exit 1; }
           mkdir -p out
           kaggle kernels output "$KAGGLE_USERNAME/scribe-run" -p out -o
           ls -R out | head -50
@@ -183,9 +188,11 @@ jobs:
           SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
           SCRIBE_EMAIL_TO: ${{ secrets.SCRIBE_EMAIL_TO }}
           SCRIBE_EMAIL_FROM: ${{ secrets.SCRIBE_EMAIL_FROM }}
+          RESEND: ${{ inputs.resend_last }}
         run: python deploy/send_digest.py out
 
       - name: Save to Research Runner (private research-results repo)
+        if: ${{ inputs.resend_last != true }}   # a re-send is not a new digest
         env:
           RESULTS_DEPLOY_KEY: ${{ secrets.RESULTS_DEPLOY_KEY }}   # writes to the private research-results only
           SMOKE: ${{ inputs.smoke_test == true && inputs.resend_last != true }}

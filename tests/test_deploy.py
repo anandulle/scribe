@@ -541,3 +541,33 @@ def test_digest_is_saved_only_after_the_email_and_before_the_state():
     i = names.index("Save to Research Runner (private research-results repo)")
     assert names.index("Email the digest") < i < names.index("Save state (only after the email succeeded)")
     assert "secrets." not in STEPS[i]["run"]
+
+
+def test_a_stale_kaggle_output_is_never_sent_as_todays(tmp_path, monkeypatch):
+    """Kaggle can refuse a push (exit 0) and the old output is downloaded: its token gives it away."""
+    out = _out(tmp_path)
+    result = json.loads((out / "result.json").read_text())
+    (out / "result.json").write_text(json.dumps({**result, "token": "yesterday"}))
+    monkeypatch.setattr(send_digest, "send_smtp", lambda *a, **k: pytest.fail("must not send"))
+    monkeypatch.setenv("TOKEN", "today")
+    assert send_digest.main(out) == 1
+    monkeypatch.setenv("RESEND", "true")                       # re-sending the last one is allowed
+    monkeypatch.setattr(send_digest, "send_smtp", lambda *a, **k: None)
+    assert send_digest.main(out) == 0
+
+
+def test_a_second_digest_on_the_same_day_keeps_its_own_folder(tmp_path, monkeypatch):
+    import subprocess
+    bare = _bare_results(tmp_path)
+    monkeypatch.setattr(save_result, "RESULTS_REPO", str(bare))
+    monkeypatch.setenv("RESULTS_DEPLOY_KEY", "dummy")
+    monkeypatch.delenv("SMOKE", raising=False)
+    out = _sent_out(tmp_path)
+    assert save_result.main(out) == 0
+    mail = json.loads((out / "email.json").read_text())
+    (out / "email.json").write_text(json.dumps({**mail, "html": "<p>the afternoon digest</p>"}))
+    assert save_result.main(out) == 0
+    assert save_result.main(out) == 0                           # same again: no third folder
+    files = subprocess.run(["git", "--git-dir", str(bare), "ls-tree", "-r", "--name-only", "main", "scribe"],
+                           capture_output=True, text=True, check=True).stdout.split()
+    assert sorted({f.split("/")[1] for f in files}) == ["daily-digest-2026-12-07", "daily-digest-2026-12-07-2"]
