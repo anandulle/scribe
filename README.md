@@ -63,7 +63,7 @@ One repository, one page. Scribe asks every question once, remembers the answers
 
 It finds Python 3.11+ ([download](https://www.python.org/downloads/) if missing), installs Scribe into a private `.venv`, and opens the setup page in your browser. (By hand: `pip install -e ".[setup]"` then `scribe setup`.)
 
-**2. First time: answer the questions** ([what to type in each field](#how-to-enter-your-details)). Already set up: the page says **"Your settings are saved"** and offers **Run now with my saved settings** or **Change my settings**.
+**2. First time: answer the questions** ([what to type in each field](#how-to-enter-your-details)). Already set up: the page says **"Your settings are saved"** and offers **Run now with my saved settings** or **Change my settings** (the local page; the web app has **Change my topics** too).
 
 **3. Choose where it runs.**
 
@@ -88,11 +88,15 @@ The page only listens on `127.0.0.1` and needs a one-time token, so other websit
 
 For people with no IT background there is an optional **web app in this same repository** (the `app/` folder, published by this repository's own GitHub Pages at `https://<owner>.github.io/scribe/`). Nothing to install:
 
-1. Open the link and follow the on-page steps to create a GitHub token (one click opens GitHub with the right permissions ticked).
-2. Answer the same questions as above (topics, research questions, key publications, email, Kaggle, time).
-3. Press **Launch**. The app makes your own copy of Scribe, stores your keys as encrypted secrets, sets the daily time and starts the first run, exactly like the cloud option of `scribe setup`.
+**Page 1: connect your accounts.**
 
-It works entirely in your browser: it talks only to `api.github.com`, loads no third-party scripts, keeps your token in the browser tab (or on this device only if you tick *Remember*), and encrypts your keys before they leave the page. Come back any time: it shows **"Your settings are saved"** with **Run now** or **Change my settings**, and asks before it updates anything that already exists.
+1. Open the link and follow the on-page steps to create a GitHub token (one click opens GitHub with the right permissions ticked), then press **Connect**.
+2. Fill in the Gmail address and app password, the Kaggle username and key, and the time you want the digest.
+3. Press **Save and check**. The app makes your own copy of Scribe, stores your keys as encrypted secrets, sets the daily time and shows a ✓/✗ list of everything Scribe needs. When all are ✓, press **Continue**. (It confirms the details were saved; it cannot test that your Kaggle or Gmail details work.)
+
+**Page 2: what to follow.** A short note explains what Scribe does. Then add your topics and research questions, and, if you like, papers you already have or like (type or paste them, or upload a `.bib`, `.ris`, `.csv`, `.json` or `.txt` list from Zotero, Mendeley, EndNote or Google Scholar; topics can be loaded from a `.txt`/`.csv`/`.json` file too). Files are read in your browser and never uploaded. Press **Save my topics and start a test run**. The daily digest is only switched on at this point.
+
+It works entirely in your browser: it talks only to `api.github.com`, loads no third-party scripts, keeps your token in the browser tab (or on this device only if you tick *Remember*), and encrypts your keys before they leave the page. Come back any time: it shows **"Your settings are saved"** with **Run now**, **Change my topics** (only the topics change; keys, email and schedule are not touched) or **Change accounts or schedule**, and asks before it replaces anything that already exists.
 
 *Repository owner, one time:* in **Settings → Pages**, set **Source** to **GitHub Actions**. The `pages` workflow then publishes `app/` on every change.
 

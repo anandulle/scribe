@@ -44,6 +44,7 @@
   .days { display:flex; gap:8px; flex-wrap:wrap; } .days label { font-weight:400; margin:0; display:flex; gap:4px; align-items:center; }
   .ask { border:2px solid var(--warn); background:#fff8e6; }
   .ask h2 { color:var(--warn); }
+.filebtn{display:inline;color:#2456d6;text-decoration:underline;cursor:pointer;font-weight:600}
 </style>
 </head>
 <body>
@@ -79,14 +80,17 @@
     <label for="topics">Topics</label>
     <p class="hint">One per line. Broad headings are enough; the AI writes the detailed searches.</p>
     <textarea id="topics" placeholder="quantum error correction&#10;LLM agents for software engineering&#10;monetary policy and inflation"></textarea>
+    <p class="hint">Already have a list? Type or paste it above, or <label class="filebtn">load it from a file<input type="file" id="file_topics" accept=".txt,.csv,.tsv,.json,.md" hidden></label> (.txt, .csv, .json: one topic per line, or the first column).</p>
     <label for="questions">Research questions <span class="pill">optional</span></label>
     <p class="hint">Specific things you want answered, one per line. Each is followed like its own topic.</p>
     <textarea id="questions" style="min-height:70px" placeholder="Does retrieval augmentation reduce hallucinations in small models?"></textarea>
     <label class="check"><input type="checkbox" id="use_profile">
       <span><b>Learn each field first (recommended).</b> Whatever the field, Scribe works out its best-known papers, journals and authors, then looks for new papers that build on them and ranks those higher.</span></label>
-    <label for="my_papers">Your own key publications <span class="pill">optional</span></label>
-    <p class="hint">DOIs, links or titles, one per line. They guide the search, but most of what Scribe learns comes from the field itself.</p>
-    <textarea id="my_papers" style="min-height:70px"></textarea>
+    <label for="my_papers">Papers you already have or like, including your own <span class="pill">optional</span></label>
+    <p class="hint">DOIs, links or titles, one per line. Scribe looks for new papers like these, but most of what it learns comes from the field itself.</p>
+    <textarea id="my_papers" style="min-height:70px" placeholder="10.1038/s41586-021-03819-2&#10;Highly accurate protein structure prediction with AlphaFold"></textarea>
+    <p class="hint">Or <label class="filebtn">upload your reference list<input type="file" id="file_papers" accept=".bib,.ris,.csv,.tsv,.json,.txt,.md" hidden></label> from Zotero, Mendeley, EndNote or Google Scholar (.bib, .ris, .csv, .json, .txt). The file is read in your browser and never uploaded anywhere.</p>
+    <p class="hint" id="upload_msg" role="status"></p>
     <div class="row">
       <div><label for="max_age_days">Only papers from the last (days)</label>
         <input type="number" id="max_age_days" min="0" max="365" value="3"></div>
@@ -219,6 +223,90 @@ const api = (path, body) => fetch(path, body === undefined
   ? { headers: { "X-Scribe-Token": TOKEN } }
   : { method: "POST", headers: { "X-Scribe-Token": TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(body) })
   .then(r => r.json());
+  // ---- load topics / papers from a file (read in the browser, never sent anywhere) ----
+  const normList = l => { const seen = new Set(); return l.filter(x => { const k = x.toLowerCase(); if (!x || seen.has(k)) return false; seen.add(k); return true; }); };
+  var MAX_UPLOAD_BYTES = 2000000, MAX_PAPERS = 60;
+  function cleanItem(x) { return String(x).replace(/^\s*(?:[-*\u2022]|\d+[.)])\s+/, "").replace(/\s+/g, " ").trim(); }
+  function csvRows(text) {
+    var rows = [], row = [], cur = "", q = false, i, c, delim = /\t/.test(text.split("\n")[0]) ? "\t" : ",";
+    for (i = 0; i < text.length; i++) {
+      c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else { q = false; } } else { cur += c; } }
+      else if (c === '"') { q = true; }
+      else if (c === delim) { row.push(cur); cur = ""; }
+      else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") { i++; } row.push(cur); rows.push(row); row = []; cur = ""; }
+      else { cur += c; }
+    }
+    if (cur || row.length) { row.push(cur); rows.push(row); }
+    return rows.filter(function (r) { return r.some(function (v) { return v.trim(); }); });
+  }
+  function jsonItems(node, kind, out) {
+    if (typeof node === "string") { out.push(node); }
+    else if (Array.isArray(node)) { node.forEach(function (n) { jsonItems(n, kind, out); }); }
+    else if (node && typeof node === "object") {
+      var keys = kind === "papers" ? ["DOI", "doi", "title", "Title"] : ["topic", "name", "title", "Topic"], k, v;
+      for (k = 0; k < keys.length; k++) { v = node[keys[k]]; if (typeof v === "string" && v.trim()) { out.push(v); return; } }
+      if (Array.isArray(node.items)) { jsonItems(node.items, kind, out); }
+    }
+  }
+  function parseUpload(name, text, kind) {
+    var ext = (name.split(".").pop() || "").toLowerCase(), out = [], m, re;
+    text = String(text).replace(/^\ufeff/, "");
+    if (ext === "json") {
+      try { jsonItems(JSON.parse(text), kind, out); } catch (e) { out = []; }
+    } else if (kind === "papers" && ext === "bib") {
+      re = /@\w+\s*\{[^@]*?(?=\n@|$)/g;
+      (text.match(re) || []).forEach(function (entry) {
+        var d = /\bdoi\s*=\s*[{"]\s*([^}"]+)/i.exec(entry), t = /\btitle\s*=\s*[{"]+\s*([^"]+?)\s*[}"]+\s*,?\s*(?:\n|$)/i.exec(entry);
+        if (d) { out.push(d[1]); } else if (t) { out.push(t[1].replace(/[{}]/g, "")); }
+      });
+    } else if (kind === "papers" && ext === "ris") {
+      var doi = "", title = "";
+      text.split(/\r?\n/).concat(["ER  - "]).forEach(function (line) {
+        m = /^([A-Z][A-Z0-9])  - ?(.*)$/.exec(line);
+        if (!m) { return; }
+        if (m[1] === "DO") { doi = m[2]; } else if ((m[1] === "TI" || m[1] === "T1") && !title) { title = m[2]; }
+        else if (m[1] === "ER") { if (doi || title) { out.push(doi || title); } doi = ""; title = ""; }
+      });
+    } else if (ext === "csv" || ext === "tsv") {
+      var rows = csvRows(text), head = rows.length ? rows[0].map(function (h) { return h.trim().toLowerCase(); }) : [], col = -1, c2;
+      if (kind === "papers") {
+        c2 = head.indexOf("doi"); if (c2 < 0) { c2 = head.indexOf("title"); }
+        if (c2 < 0) { c2 = head.indexOf("article title"); }
+        col = c2;
+      } else {
+        c2 = head.indexOf("topic"); if (c2 < 0) { c2 = head.indexOf("name"); }
+        col = c2;
+      }
+      var body = col >= 0 ? rows.slice(1) : rows;
+      body.forEach(function (r) { var v = r[col >= 0 ? col : 0]; if (v) { out.push(v); } });
+    } else {
+      text.split(/\r?\n/).forEach(function (l) { out.push(l); });
+    }
+    return normList(out.map(cleanItem).filter(function (x) { return x && x.length <= 400; }));
+  }
+  function loadFile(inputId, targetId, kind) {
+    var input = $(inputId), msg = $("upload_msg");
+    input.addEventListener("change", function () {
+      var f = input.files && input.files[0];
+      if (!f) { return; }
+      var say = function (t) { if (msg) { msg.textContent = t; } };
+      if (f.size > MAX_UPLOAD_BYTES) { say("That file is too big (limit 2 MB)."); input.value = ""; return; }
+      var rd = new FileReader();
+      rd.onload = function () {
+        var items = parseUpload(f.name, rd.result, kind), box = $(targetId);
+        if (kind === "papers" && items.length > MAX_PAPERS) { items = items.slice(0, MAX_PAPERS); say("Used the first " + MAX_PAPERS + " entries from " + f.name + "."); }
+        else { say(items.length ? "Added " + items.length + " from " + f.name + "." : "Nothing usable found in " + f.name + ". Try one item per line."); }
+        if (items.length) { box.value = normList(box.value.split(/\r?\n/).concat(items)).join("\n"); }
+        input.value = "";
+      };
+      rd.onerror = function () { say("Could not read that file."); };
+      rd.readAsText(f);
+    });
+  }
+
+loadFile("file_topics", "topics", "topics");
+loadFile("file_papers", "my_papers", "papers");
 const lines = id => $(id).value.split("\n").map(s => s.trim()).filter(Boolean);
 const mode = () => document.querySelector("input[name=mode]:checked").value;
 

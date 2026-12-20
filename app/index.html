@@ -43,7 +43,10 @@
   .ask { border:2px solid var(--warn); background:#fff8e6; } .ask h2 { color:var(--warn); }
   .saved { border:2px solid var(--ok); background:#f1fbf5; } .saved h2 { color:var(--ok); }
   .saved p { margin:4px 0; }
+  .pagehead { font-size:13px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); margin:18px 0 -4px; }
+  .readylist { list-style:none; padding:0; margin:12px 0; } .readylist li { padding:3px 0; font-size:14px; } .readylist li.ok::before { content:"\2713  "; color:var(--ok); font-weight:700; } .readylist li.bad::before { content:"\2717  "; color:var(--bad); font-weight:700; }
   .privacy { font-size:13px; color:var(--muted); }
+.filebtn{display:inline;color:#2456d6;text-decoration:underline;cursor:pointer;font-weight:600}
 </style>
 </head>
 <body>
@@ -71,6 +74,7 @@
       <button id="btn_forget" class="secondary">Forget my token</button>
     </div>
     <p id="who" class="hint hidden"></p>
+    <div id="msg_connect" class="msg"></div>
   </section>
 
   <section id="saved" class="saved hidden">
@@ -78,36 +82,19 @@
     <div id="saved_summary"></div>
     <div class="actions">
       <button id="btn_run_saved" class="start">▶ Run now with my saved settings</button>
-      <button id="btn_change" class="secondary">Change my settings</button>
+      <button id="btn_topics" class="secondary">Change my topics</button>
+      <button id="btn_change" class="secondary">Change accounts or schedule</button>
     </div>
     <p class="hint">Running now changes nothing. Scribe also keeps running by itself on its schedule.</p>
   </section>
 
   <div id="form" class="hidden">
-    <section>
-      <h2><span class="n">2</span>What do you want to follow?</h2>
-      <label for="topics">Topics</label>
-      <p class="hint">Any field, one per line. Broad headings are enough; the AI writes the detailed searches.</p>
-      <textarea id="topics" placeholder="quantum error correction&#10;LLM agents for software engineering&#10;monetary policy and inflation"></textarea>
-      <label for="questions">Research questions <span class="pill">optional</span></label>
-      <p class="hint">Specific things you want answered, one per line. Each is followed like its own topic.</p>
-      <textarea id="questions" style="min-height:70px" placeholder="Does retrieval augmentation reduce hallucinations in small models?"></textarea>
-      <label class="check"><input type="checkbox" id="use_profile" checked>
-        <span><b>Learn each field first (recommended).</b> Scribe works out the best-known papers, journals and authors in your field, then looks for new papers that build on them and ranks those higher.</span></label>
-      <label for="my_papers">Your own key publications <span class="pill">optional</span></label>
-      <p class="hint">DOIs, links or titles, one per line. They guide the search, but most of what Scribe learns comes from the field itself.</p>
-      <textarea id="my_papers" style="min-height:70px"></textarea>
-      <div class="row">
-        <div><label for="max_age_days">Only papers from the last (days)</label>
-          <input type="number" id="max_age_days" min="0" max="365" value="3"></div>
-        <div><label for="top_n">Top papers per topic in the email</label>
-          <input type="number" id="top_n" min="1" max="10" value="3"></div>
-      </div>
-      <p class="hint">Use at most 8 topics and questions together: the daily run is limited to two hours.</p>
-    </section>
+    <div id="view_setup">
+      <p class="pagehead">Page 1 of 2 &middot; connect your accounts</p>
 
-    <section>
-      <h2><span class="n">3</span>Where should the digest go?</h2>
+
+    <section class="more">
+      <h2><span class="n">2</span>Where should the digest go?</h2>
       <label for="email_to">Send the digest to</label>
       <input type="email" id="email_to" placeholder="you@gmail.com" autocomplete="off">
       <p class="hint">Several people? Separate the addresses with commas.</p>
@@ -127,8 +114,8 @@
       </details>
     </section>
 
-    <section>
-      <h2><span class="n">4</span>Kaggle: the free GPU</h2>
+    <section class="more">
+      <h2><span class="n">3</span>Kaggle: the free GPU</h2>
       <p class="hint">Kaggle lends Scribe a GPU for about 20 minutes a day, free. The model is Qwen3-30B-A3B; nothing to choose or install.</p>
       <ol class="steps">
         <li>Create a free account at <a href="https://www.kaggle.com/account/login?phase=startRegisterTab" target="_blank" rel="noopener noreferrer">kaggle.com</a> (skip if you have one).</li>
@@ -141,8 +128,8 @@
       <input type="password" id="kaggle_key" autocomplete="off" spellcheck="false">
     </section>
 
-    <section>
-      <h2><span class="n">5</span>When should it run?</h2>
+    <section class="more">
+      <h2><span class="n">4</span>When should it run?</h2>
       <div class="row">
         <div><label for="run_time">Time of day</label><input type="time" id="run_time" value="09:00"></div>
         <div><label for="timezone">Your timezone</label><input type="text" id="timezone" placeholder="Asia/Kolkata" autocomplete="off" spellcheck="false"></div>
@@ -159,6 +146,66 @@
       </div>
       <p class="hint">The email arrives 20-40 minutes after the start time (the GPU needs that long). GitHub's clock does not follow daylight saving: if your clocks change, come back and press the button again to move the time.</p>
     </section>
+
+      <section id="check">
+        <h2><span class="n">5</span>Save and check</h2>
+        <p class="hint">Saves the details above (the password and key are encrypted first) and checks that everything Scribe needs to run is in place. Your topics come next, on the following page.</p>
+        <div id="msg_setup" class="msg"></div>
+        <div class="actions"><button id="btn_keys" class="start">Save and check</button></div>
+        <ul id="ready_list" class="readylist hidden" aria-live="polite"></ul>
+        <div class="actions"><button id="btn_next" class="start hidden">Continue: choose your topics &rarr;</button></div>
+      </section>
+    </div>
+
+    <div id="view_topics" class="hidden">
+      <p class="pagehead">Page 2 of 2 &middot; what to follow</p>
+      <section id="welcome">
+        <h2>What Scribe does for you</h2>
+        <p class="hint">Every day Scribe searches PubMed, Europe PMC, OpenAlex and arXiv for new papers on your topics, removes repeats and ranks them. For each field it also learns the best-known papers, journals and authors, so new work that builds on them rises to the top. An AI reads the best few and writes a short plain-language summary of each. You get them in one email, the Reader's Digest. It runs by itself at the time you chose, on a free GPU. You say what to follow once, and you can change it here any time.</p>
+        <p class="hint">Your connections are in place. Now tell it what you care about: type or paste your topics, or load a list from a file. If you already have papers you like or wrote, add them too and Scribe looks for more like them.</p>
+      </section>
+    <section id="sec_topics">
+      <h2><span class="n">1</span>What do you want to follow?</h2>
+      <label for="topics">Topics</label>
+      <p class="hint">Any field, one per line. Broad headings are enough; the AI writes the detailed searches.</p>
+      <textarea id="topics" placeholder="quantum error correction&#10;LLM agents for software engineering&#10;monetary policy and inflation"></textarea>
+      <p class="hint">Already have a list? Type or paste it above, or <label class="filebtn">load it from a file<input type="file" id="file_topics" accept=".txt,.csv,.tsv,.json,.md" hidden></label> (.txt, .csv, .json: one topic per line, or the first column).</p>
+      <label for="questions">Research questions <span class="pill">optional</span></label>
+      <p class="hint">Specific things you want answered, one per line. Each is followed like its own topic.</p>
+      <textarea id="questions" style="min-height:70px" placeholder="Does retrieval augmentation reduce hallucinations in small models?"></textarea>
+      <label class="check"><input type="checkbox" id="use_profile" checked>
+        <span><b>Learn each field first (recommended).</b> Scribe works out the best-known papers, journals and authors in your field, then looks for new papers that build on them and ranks those higher.</span></label>
+      <label for="my_papers">Papers you already have or like, including your own <span class="pill">optional</span></label>
+      <p class="hint">DOIs, links or titles, one per line. Scribe looks for new papers like these, but most of what it learns comes from the field itself.</p>
+      <textarea id="my_papers" style="min-height:70px" placeholder="10.1038/s41586-021-03819-2&#10;Highly accurate protein structure prediction with AlphaFold"></textarea>
+      <p class="hint">Or <label class="filebtn">upload your reference list<input type="file" id="file_papers" accept=".bib,.ris,.csv,.tsv,.json,.txt,.md" hidden></label> from Zotero, Mendeley, EndNote or Google Scholar (.bib, .ris, .csv, .json, .txt). The file is read in your browser and never uploaded anywhere.</p>
+      <p class="hint" id="upload_msg" role="status"></p>
+      <div class="row">
+        <div><label for="max_age_days">Only papers from the last (days)</label>
+          <input type="number" id="max_age_days" min="0" max="365" value="3"></div>
+        <div><label for="top_n">Top papers per topic in the email</label>
+          <input type="number" id="top_n" min="1" max="10" value="3"></div>
+      </div>
+      <p class="hint">Use at most 8 topics and questions together: the daily run is limited to two hours.</p>
+    </section>
+
+  <section id="go">
+    <h2><span class="n">2</span>Save and start</h2>
+    <p class="hint">Saving starts a short test run (one topic) so you can see that everything works. After that Scribe runs by itself at the time you chose. Only your topics change here; your email, keys and schedule stay as they are.</p>
+    <div id="msg" class="msg"></div>
+    <div class="actions">
+      <button id="btn_start" class="start">▶ Save my topics and start a test run</button>
+      <button id="btn_full" class="secondary">Run the full digest now</button>
+    </div>
+    <div id="run_box" class="hidden">
+      <p id="run_status" class="hint"></p>
+      <p><a id="run_link" class="hidden" href="https://github.com/" target="_blank" rel="noopener noreferrer">Open the run on GitHub</a></p>
+    </div>
+    <ul id="log" class="hidden" aria-live="polite"></ul>
+  </section>
+
+      <p class="hint"><a href="#" id="back_setup">&larr; Back to page 1 (accounts and schedule)</a></p>
+    </div>
   </div>
 
   <section id="ask" class="ask hidden">
@@ -170,20 +217,6 @@
     </div>
   </section>
 
-  <section id="go">
-    <h2><span class="n">6</span>Launch</h2>
-    <p class="hint">The first launch starts a short test run (one topic) so you can see that everything works. After that Scribe runs by itself at the time you chose. If your settings are already on GitHub, nothing is changed unless you say so.</p>
-    <div id="msg" class="msg"></div>
-    <div class="actions">
-      <button id="btn_launch" class="start">▶ Save, launch and start</button>
-      <button id="btn_full" class="secondary">Run the full digest now</button>
-    </div>
-    <div id="run_box" class="hidden">
-      <p id="run_status" class="hint"></p>
-      <p><a id="run_link" class="hidden" href="https://github.com/" target="_blank" rel="noopener noreferrer">Open the run on GitHub</a></p>
-    </div>
-    <ul id="log" class="hidden" aria-live="polite"></ul>
-  </section>
 </main>
 
 <!-- sealed-box encryption: vendor scripts first (names as in app/sealedbox.js header) -->

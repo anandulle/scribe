@@ -129,6 +129,16 @@
     return out;
   }
 
+  function keyProblems(a, have) {
+    return problems(Object.assign({}, a, { topics: ["x"], questions: [] }), have);
+  }
+
+  function topicProblems(a) {
+    return problems({ topics: a.topics, questions: a.questions, my_papers: a.my_papers, use_profile: a.use_profile,
+                      email_to: "x@x.xx", email_from: "x@x.xx", smtp_password: "x", kaggle_username: "x",
+                      kaggle_key: "x", run_time: "09:00", timezone: "UTC", run_days: ["mon"] }, null);
+  }
+
   // ---- a small GitHub client ------------------------------------------------------------------------------
 
   function GitHub(token) { this.token = String(token || "").trim(); this.scopes = null; }
@@ -326,7 +336,52 @@
     var info = await inspect(gh, login);
     var repo = info.repo, branch = info.branch, state;
 
-    if (info.configured && !update) {
+    if (opts.keysOnly) {                                           // page 1: accounts + schedule, no topics
+      var kbad = keyProblems(a, info.have);
+      if (kbad.length) { throw new CloudError(kbad.join(" ")); }
+      var kplan;
+      try { kplan = root.ScribeCron.cronFor(a.run_time, a.timezone, a.run_days); }
+      catch (e) { throw new CloudError(e.message); }
+      var kfork = await ensureFork(gh, login, log);
+      repo = kfork.repo; branch = kfork.branch;
+      var khave = repo === info.repo ? info.have : {};
+      var krecipients = String(a.email_to).split(",").map(function (x) { return x.trim(); }).filter(Boolean).join(", ");
+      var ksecrets = [["KAGGLE_USERNAME", String(a.kaggle_username).trim()],
+                      ["KAGGLE_KEY", String(a.kaggle_key || "").trim()],
+                      ["SMTP_PASSWORD", String(a.smtp_password || "").replace(/\s+/g, "")],
+                      ["SCRIBE_EMAIL_FROM", String(a.email_from).trim()],
+                      ["SCRIBE_EMAIL_TO", krecipients]];
+      var kstored = [];
+      for (var ki = 0; ki < ksecrets.length; ki++) {
+        if (!ksecrets[ki][1] && khave[ksecrets[ki][0]]) { continue; }
+        await setSecret(gh, repo, ksecrets[ki][0], ksecrets[ki][1]);
+        kstored.push(ksecrets[ki][0]);
+      }
+      log("✓ Stored your account details on GitHub, encrypted: " + kstored.join(", "));
+      var kans = Object.assign({ use_profile: true }, info.answers || {},
+        { email_to: a.email_to, email_from: a.email_from, kaggle_username: a.kaggle_username,
+          run_time: a.run_time, timezone: a.timezone, run_days: a.run_days });
+      await setVariable(gh, repo, ANSWERS_VARIABLE, JSON.stringify(savedAnswers(kans, kplan.words)));
+      await setSchedule(gh, repo, branch, kplan.cron, log);
+      log("✓ Scheduled: " + kplan.words);
+      state = { repo: repo, branch: branch, cron: kplan.cron, when: kplan.words, updated: true };
+    } else if (opts.topicsOnly) {                                  // page 2: only the topics (and switch the digest on)
+      var others = info.missing.filter(function (n) { return n !== "SCRIBE_CONFIG" && n !== "ENABLE_DIGEST"; });
+      if (others.length) { throw new CloudError("Finish page 1 first: still missing " + others.join(", ") + "."); }
+      if (info.configured && !info.answers && !opts.replaceConfirmed) {
+        throw new CloudError("Please confirm that your topic list should replace the saved one.");
+      }
+      var tbad = topicProblems(a);
+      if (tbad.length) { throw new CloudError(tbad.join(" ")); }
+      var pick = {};
+      ["topics", "questions", "my_papers", "use_profile", "max_age_days", "top_n"].forEach(function (k) { pick[k] = a[k]; });
+      var merged = Object.assign({}, info.answers || {}, pick);
+      await setSecret(gh, repo, "SCRIBE_CONFIG", JSON.stringify(buildConfig(merged), null, 2));
+      await setVariable(gh, repo, "ENABLE_DIGEST", "true");
+      await setVariable(gh, repo, ANSWERS_VARIABLE, JSON.stringify(savedAnswers(merged, (info.answers || {}).when || "")));
+      log("✓ Saved your topics (encrypted) and switched the daily digest on. Your email, Kaggle keys and schedule were not touched.");
+      state = { repo: repo, branch: branch, cron: info.cron, updated: false, topics: true };
+    } else if (info.configured && !update) {
       log("✓ Your configuration is already on GitHub (" + repo + ") - left exactly as it is");
       state = { repo: repo, branch: branch, cron: info.cron, updated: false };
     } else {
@@ -395,11 +450,14 @@
   var $ = function (id) { return document.getElementById(id); };
   var DAY_BOXES = Array.prototype.slice.call(document.querySelectorAll("input[name=run_day]"));
   var TOKEN_KEY = "scribe_github_token";
-  var ui = { info: null, login: "", busy: false, poll: 0 };
+  var ui = { info: null, login: "", busy: false, poll: 0, view: "setup" };
 
   function lines(id) { return $(id).value.split("\n").map(function (s) { return s.trim(); }).filter(Boolean); }
 
-  function say(text, kind) { var m = $("msg"); m.textContent = text; m.className = "msg " + (kind || ""); }
+  function say(text, kind) {
+    var ids = ui.view === "topics" ? ["msg"] : ["msg_connect", "msg_setup"];
+    ids.forEach(function (id) { var m = $(id); m.textContent = text; m.className = "msg " + (kind || ""); });
+  }
 
   function show(id, on) { $(id).classList.toggle("hidden", !on); }
 
@@ -412,7 +470,7 @@
 
   function setBusy(on) {
     ui.busy = on;
-    ["btn_launch", "btn_full", "btn_run_saved", "btn_connect"].forEach(function (id) { $(id).disabled = on; });
+    ["btn_keys", "btn_next", "btn_start", "btn_full", "btn_run_saved", "btn_connect", "btn_topics", "btn_change"].forEach(function (id) { $(id).disabled = on; });
   }
 
   // ---- the token: this tab only, unless "Remember on this device" is ticked ----
@@ -500,6 +558,34 @@
     });
   }
 
+  function showView(name) {
+    ui.view = name;
+    show("view_setup", name === "setup"); show("view_topics", name === "topics");
+    show("saved", false); show("form", true); show("intro", false);
+    if (typeof location !== "undefined") { try { history.replaceState(null, "", name === "topics" ? "#topics" : location.pathname); } catch (e) { /* file:// */ } }
+    window.scrollTo(0, 0);
+  }
+
+  var CHECKS = [["your copy of Scribe", "Your own copy of Scribe on GitHub"],
+                ["KAGGLE_USERNAME", "Kaggle username saved"], ["KAGGLE_KEY", "Kaggle API key saved (encrypted)"],
+                ["SMTP_PASSWORD", "Gmail app password saved (encrypted)"], ["SCRIBE_EMAIL_FROM", "Sending address saved"],
+                ["SCRIBE_EMAIL_TO", "Receiving address saved"], ["the daily schedule", "Daily schedule set"]];
+  function keysReady(info) {
+    return info.missing.every(function (n) { return n === "SCRIBE_CONFIG" || n === "ENABLE_DIGEST"; });
+  }
+  function renderReady(info) {
+    var ul = $("ready_list"), ok = keysReady(info);
+    ul.textContent = "";
+    CHECKS.forEach(function (c) {
+      var li = document.createElement("li");
+      var good = info.missing.indexOf(c[0]) < 0;
+      li.className = good ? "ok" : "bad"; li.textContent = c[1] + (good ? "" : ": missing");
+      ul.appendChild(li);
+    });
+    show("ready_list", true); show("btn_next", ok);
+    return ok;
+  }
+
   async function connect() {
     var token = $("token").value.trim() || getToken();
     if (!token) { say("Paste your GitHub token first (step 1).", "bad"); return; }
@@ -511,14 +597,17 @@
       $("token").value = "";
       ui.info = await inspect(gh, ui.login);
       $("who").textContent = "Connected as " + ui.login + ".";
-      show("who", true); show("form", true);
+      show("who", true);
       fillForm(ui.info.answers);
       markSaved(ui.info);
       if (ui.info.configured) {
         summary(ui.info); show("saved", true); show("form", false); show("intro", false);
         say("", "");
+      } else if (keysReady(ui.info)) {
+        showView("topics");                         // accounts are done: straight to the topics page
+        say("Your accounts are connected. Choose what to follow.", "");
       } else {
-        show("saved", false); show("intro", true);
+        showView("setup"); show("intro", true);
       }
     } catch (e) {
       say(e instanceof CloudError ? e.message : "Something went wrong: " + e.message, "bad");
@@ -573,22 +662,6 @@
     setBusy(false);
   }
 
-  async function onLaunch() {
-    if (!ui.info) { say("Connect GitHub first (step 1).", "bad"); return; }
-    var answers = readForm();
-    var bad = problems(answers, ui.info.have);
-    if (bad.length) { say(bad.join(" "), "bad"); return; }
-    if (ui.info.configured) {
-      var yes = await ask("Configuration already exists",
-        "Your settings are already on GitHub (" + ui.info.repo + "). Do you want to update them with what is on this " +
-        "page? If you say no, nothing is changed and Scribe just starts a run.", "Yes, update it",
-        "No, keep it and continue");
-      await run({ update: yes, smoke: true });
-    } else {
-      await run({ update: true, smoke: true });
-    }
-  }
-
   async function onFull() {
     if (!ui.info || !ui.info.configured) { say("Set Scribe up first: fill in the form and press the launch button.", "bad"); return; }
     var yes = await ask("Run the full digest now?",
@@ -599,13 +672,134 @@
 
   $("btn_connect").onclick = connect;
   $("btn_forget").onclick = forgetToken;
-  $("btn_launch").onclick = onLaunch;
   $("btn_full").onclick = onFull;
   $("btn_run_saved").onclick = function () { return run({ update: false, smoke: false }); };
-  $("btn_change").onclick = function () {
-    show("saved", false); show("form", true); show("intro", false);
-    $("form").scrollIntoView({ behavior: "smooth" });
+  $("btn_change").onclick = function () { showView("setup"); };
+  $("btn_topics").onclick = function () {
+    showView("topics");
+    say(ui.info && ui.info.answers ? "" : "Your setup was not made with this page, so the page cannot see its current topics. " +
+        "Add the full list you want.", "");
   };
+  $("back_setup").onclick = function (ev) { ev.preventDefault(); showView("setup"); };
+  $("btn_next").onclick = function () { showView("topics"); };
+
+  $("btn_keys").onclick = async function () {
+    if (!ui.info) { say("Connect GitHub first (step 1).", "bad"); return; }
+    var a = readForm(), bad = keyProblems(a, ui.info.have);
+    if (bad.length) { say(bad.join(" "), "bad"); return; }
+    $("log").textContent = ""; setBusy(true); say("Saving and checking…", "");
+    try {
+      await launch(a, { keysOnly: true, runNow: false }, addLog);
+      $("smtp_password").value = ""; $("kaggle_key").value = "";
+      ui.info = await inspect(new GitHub(a.github_token), ui.login);
+      markSaved(ui.info);
+      say(renderReady(ui.info) ? "Everything Scribe needs to run is in place." :
+          "Something is still missing: see the list below.", renderReady(ui.info) ? "ok" : "bad");
+    } catch (e) {
+      say(e instanceof CloudError ? e.message : "Something went wrong: " + e.message, "bad");
+    }
+    setBusy(false);
+  };
+
+  $("btn_start").onclick = async function () {
+    if (!ui.info) { say("Connect GitHub first (step 1).", "bad"); return; }
+    var a = readForm(), bad = topicProblems(a);
+    if (bad.length) { say(bad.join(" "), "bad"); return; }
+    var replace = true;
+    if (ui.info.configured && !ui.info.answers) {
+      replace = await ask("Replace your saved topic settings?",
+        "Your setup was not made with this page, so its current topic settings cannot be read. Saving replaces them with " +
+        "the list on this page (plus Scribe's standard search settings). Your keys, email and schedule are not touched.",
+        "Yes, replace them", "No, leave everything as it is");
+      if (!replace) { return; }
+    }
+    await run({ topicsOnly: true, replaceConfirmed: replace, smoke: true });
+  };
+
+  // ---- load topics / papers from a file (read in the browser, never sent anywhere) ----
+  var MAX_UPLOAD_BYTES = 2000000, MAX_PAPERS = 60;
+  function cleanItem(x) { return String(x).replace(/^\s*(?:[-*\u2022]|\d+[.)])\s+/, "").replace(/\s+/g, " ").trim(); }
+  function csvRows(text) {
+    var rows = [], row = [], cur = "", q = false, i, c, delim = /\t/.test(text.split("\n")[0]) ? "\t" : ",";
+    for (i = 0; i < text.length; i++) {
+      c = text[i];
+      if (q) { if (c === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else { q = false; } } else { cur += c; } }
+      else if (c === '"') { q = true; }
+      else if (c === delim) { row.push(cur); cur = ""; }
+      else if (c === "\n" || c === "\r") { if (c === "\r" && text[i + 1] === "\n") { i++; } row.push(cur); rows.push(row); row = []; cur = ""; }
+      else { cur += c; }
+    }
+    if (cur || row.length) { row.push(cur); rows.push(row); }
+    return rows.filter(function (r) { return r.some(function (v) { return v.trim(); }); });
+  }
+  function jsonItems(node, kind, out) {
+    if (typeof node === "string") { out.push(node); }
+    else if (Array.isArray(node)) { node.forEach(function (n) { jsonItems(n, kind, out); }); }
+    else if (node && typeof node === "object") {
+      var keys = kind === "papers" ? ["DOI", "doi", "title", "Title"] : ["topic", "name", "title", "Topic"], k, v;
+      for (k = 0; k < keys.length; k++) { v = node[keys[k]]; if (typeof v === "string" && v.trim()) { out.push(v); return; } }
+      if (Array.isArray(node.items)) { jsonItems(node.items, kind, out); }
+    }
+  }
+  function parseUpload(name, text, kind) {
+    var ext = (name.split(".").pop() || "").toLowerCase(), out = [], m, re;
+    text = String(text).replace(/^\ufeff/, "");
+    if (ext === "json") {
+      try { jsonItems(JSON.parse(text), kind, out); } catch (e) { out = []; }
+    } else if (kind === "papers" && ext === "bib") {
+      re = /@\w+\s*\{[^@]*?(?=\n@|$)/g;
+      (text.match(re) || []).forEach(function (entry) {
+        var d = /\bdoi\s*=\s*[{"]\s*([^}"]+)/i.exec(entry), t = /\btitle\s*=\s*[{"]+\s*([^"]+?)\s*[}"]+\s*,?\s*(?:\n|$)/i.exec(entry);
+        if (d) { out.push(d[1]); } else if (t) { out.push(t[1].replace(/[{}]/g, "")); }
+      });
+    } else if (kind === "papers" && ext === "ris") {
+      var doi = "", title = "";
+      text.split(/\r?\n/).concat(["ER  - "]).forEach(function (line) {
+        m = /^([A-Z][A-Z0-9])  - ?(.*)$/.exec(line);
+        if (!m) { return; }
+        if (m[1] === "DO") { doi = m[2]; } else if ((m[1] === "TI" || m[1] === "T1") && !title) { title = m[2]; }
+        else if (m[1] === "ER") { if (doi || title) { out.push(doi || title); } doi = ""; title = ""; }
+      });
+    } else if (ext === "csv" || ext === "tsv") {
+      var rows = csvRows(text), head = rows.length ? rows[0].map(function (h) { return h.trim().toLowerCase(); }) : [], col = -1, c2;
+      if (kind === "papers") {
+        c2 = head.indexOf("doi"); if (c2 < 0) { c2 = head.indexOf("title"); }
+        if (c2 < 0) { c2 = head.indexOf("article title"); }
+        col = c2;
+      } else {
+        c2 = head.indexOf("topic"); if (c2 < 0) { c2 = head.indexOf("name"); }
+        col = c2;
+      }
+      var body = col >= 0 ? rows.slice(1) : rows;
+      body.forEach(function (r) { var v = r[col >= 0 ? col : 0]; if (v) { out.push(v); } });
+    } else {
+      text.split(/\r?\n/).forEach(function (l) { out.push(l); });
+    }
+    return normList(out.map(cleanItem).filter(function (x) { return x && x.length <= 400; }));
+  }
+  function loadFile(inputId, targetId, kind) {
+    var input = $(inputId), msg = $("upload_msg");
+    input.addEventListener("change", function () {
+      var f = input.files && input.files[0];
+      if (!f) { return; }
+      var say = function (t) { if (msg) { msg.textContent = t; } };
+      if (f.size > MAX_UPLOAD_BYTES) { say("That file is too big (limit 2 MB)."); input.value = ""; return; }
+      var rd = new FileReader();
+      rd.onload = function () {
+        var items = parseUpload(f.name, rd.result, kind), box = $(targetId);
+        if (kind === "papers" && items.length > MAX_PAPERS) { items = items.slice(0, MAX_PAPERS); say("Used the first " + MAX_PAPERS + " entries from " + f.name + "."); }
+        else { say(items.length ? "Added " + items.length + " from " + f.name + "." : "Nothing usable found in " + f.name + ". Try one item per line."); }
+        if (items.length) { box.value = normList(box.value.split(/\r?\n/).concat(items)).join("\n"); }
+        input.value = "";
+      };
+      rd.onerror = function () { say("Could not read that file."); };
+      rd.readAsText(f);
+    });
+  }
+
+  loadFile("file_topics", "topics", "topics");
+  loadFile("file_papers", "my_papers", "papers");
+  if (typeof window !== "undefined") { window.__scribeParseUpload = parseUpload; }
 
   fillForm(null);
   if (getToken()) { connect(); }

@@ -369,3 +369,61 @@ def test_browser_config_matches_the_local_setup_page(tmp_path):
     assert yaml.safe_load(json.dumps(js)) == js                       # JSON is valid YAML for SCRIBE_CONFIG
     assert set(js) <= set(py) | {"auto_queries"}, set(js) - set(py)
     cloud.cloud_config(json.dumps(js))                                # the cloud run accepts it as-is
+
+
+@needs_browser
+def test_topics_only_update_touches_nothing_but_the_topics():
+    out = run_in_browser(_fake_github_body(r"""
+    var gh = makeGitHub(true); window.fetch = gh.fetch;
+    gh.vars.SCRIBE_ANSWERS = JSON.stringify({topics: ['old'], questions: [], my_papers: [], use_profile: true,
+      max_age_days: 3, top_n: 3, email_to: 'me@example.com', email_from: 'me@gmail.com', kaggle_username: 'alice',
+      run_time: '09:00', timezone: 'Asia/Kolkata', run_days: ['mon'], when: 'Mon 09:00'});
+    var only = {github_token: 'tok123', topics: ['quantum error correction'], questions: [], my_papers: ['10.1000/abc123'],
+                use_profile: true, max_age_days: 3, top_n: 3};
+    var saved0 = JSON.parse(gh.vars.SCRIBE_ANSWERS);
+    var state = await ScribeApp.launch(Object.assign({}, saved0, only), {topicsOnly: true, runNow: false}, function () {});
+    OUT.state = state; OUT.log = gh.log; OUT.sealed = Object.keys(gh.sealed); OUT.vars = gh.vars; OUT.wfPut = gh.wfPut;
+    OUT.cfg = JSON.parse(gh.sealed.SCRIBE_CONFIG.slice(7, -1));
+    // an account the page did not set up (no saved answers) needs an explicit yes
+    var gh2 = makeGitHub(true); window.fetch = gh2.fetch;
+    try { await ScribeApp.launch(only, {topicsOnly: true, runNow: false}, function () {}); OUT.noConfirm = 'NO ERROR'; }
+    catch (e) { OUT.noConfirm = e.message; }
+    OUT.noConfirmWrites = gh2.log.filter(function (l) { return /^(PUT|POST|PATCH)/.test(l); });
+    """))
+    assert out["sealed"] == ["SCRIBE_CONFIG"] and out["wfPut"] is None
+    assert [x for x in out["log"] if x.startswith(("POST", "DELETE"))] == []
+    assert out["cfg"]["topics"] == [{"topic": "quantum error correction"}]
+    assert out["cfg"]["profile"]["my_papers"] == ["10.1000/abc123"]
+    saved = json.loads(out["vars"]["SCRIBE_ANSWERS"])
+    assert saved["topics"] == ["quantum error correction"] and saved["email_to"] == "me@example.com"
+    assert saved["run_time"] == "09:00" and saved["when"] == "Mon 09:00"
+    assert "confirm" in out["noConfirm"] and out["noConfirmWrites"] == []
+
+
+@needs_browser
+def test_two_page_flow_accounts_first_then_topics():
+    out = run_in_browser(_fake_github_body(r"""
+    var gh = makeGitHub(false); window.fetch = gh.fetch;
+    var keys = Object.assign({}, ANSWERS, {topics: [], questions: [], my_papers: []});
+    await ScribeApp.launch(keys, {keysOnly: true, runNow: false}, function () {});
+    OUT.afterKeys = {sealed: Object.keys(gh.sealed).sort(), vars: Object.keys(gh.vars).sort(), dispatched: gh.dispatched,
+                     wf: gh.wf};
+    // page 2 needs the accounts done first, and a missing topic is refused with no writes
+    var gh0 = makeGitHub(false); window.fetch = gh0.fetch;
+    try { await ScribeApp.launch(ANSWERS, {topicsOnly: true, runNow: false}, function () {}); OUT.early = 'NO ERROR'; }
+    catch (e) { OUT.early = e.message; }
+    OUT.earlyWrites = gh0.log.filter(function (l) { return /^(PUT|POST|PATCH)/.test(l); });
+    window.fetch = gh.fetch;
+    var st = await ScribeApp.launch(ANSWERS, {topicsOnly: true, smoke: true}, function () {});
+    OUT.afterTopics = {sealed: Object.keys(gh.sealed).sort(), enable: gh.vars.ENABLE_DIGEST, dispatched: gh.dispatched};
+    OUT.answers = JSON.parse(gh.vars.SCRIBE_ANSWERS);
+    """))
+    secrets = sorted(["KAGGLE_USERNAME", "KAGGLE_KEY", "SMTP_PASSWORD", "SCRIBE_EMAIL_FROM", "SCRIBE_EMAIL_TO"])
+    assert out["afterKeys"]["sealed"] == secrets            # no SCRIBE_CONFIG yet
+    assert "ENABLE_DIGEST" not in out["afterKeys"]["vars"]  # the daily run is not switched on without topics
+    assert out["afterKeys"]["dispatched"] is None and 'cron: "30 3 * * 1,2,3,4,5"' in out["afterKeys"]["wf"]
+    assert "Finish page 1" in out["early"] and out["earlyWrites"] == []
+    assert out["afterTopics"]["sealed"] == sorted(secrets + ["SCRIBE_CONFIG"])
+    assert out["afterTopics"]["enable"] == "true" and out["afterTopics"]["dispatched"]["inputs"]["smoke_test"] == "true"
+    assert out["answers"]["topics"] == ["quantum error correction", "LLM agents for software engineering"]
+    assert out["answers"]["email_to"] == "me@example.com, you@example.com"
