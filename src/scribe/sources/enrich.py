@@ -16,6 +16,7 @@ not yet in OpenAlex, are simply left as they are.  Never raises.
 from __future__ import annotations
 
 import logging
+import os
 import re
 
 import httpx
@@ -57,6 +58,9 @@ def _short_id(url: str | None) -> str:
 def _get(client: httpx.Client, path: str, params: dict, mailto: str | None) -> list[dict]:
     if mailto:
         params = {**params, "mailto": mailto}
+    # Optional free key (https://help.openalex.org/api/authentication/): its own daily budget.
+    if os.environ.get("OPENALEX_API_KEY"):
+        params = {**params, "api_key": os.environ["OPENALEX_API_KEY"]}
     for attempt in (1, 2):
         try:
             r = client.get(f"{_API}/{path}", params=params)

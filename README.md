@@ -1,15 +1,73 @@
 # Scribe
 
-**Your private research assistant.** Every weekday morning Scribe asks whether it may look for new research on your topics. If you click **Start**, it:
-1. searches the biomedical and AI literature;
-2. skips everything you've already seen;
-3. ranks the new papers;
-4. summarizes the best few with an AI model running on your own laptop;
-5. emails you **Reader's Digest**, with the full ranked list attached.
+**Your private research assistant, for any topic.** Tell Scribe what you want to follow (quantum error correction, monetary policy, LLM agents, precision oncology, anything). Every day it:
+1. learns what the best-known papers, journals and authors in that field are;
+2. searches the literature (OpenAlex and arXiv for every field, plus PubMed and Europe PMC for biomedicine);
+3. skips everything you've already seen;
+4. ranks the new papers by relevance, importance, journal, lab and citations;
+5. summarizes the best few with an AI model and emails you **Reader's Digest**, with the full ranked list attached.
 
 <p align="center">
   <img src="assets/scribe-overview.svg" alt="How Scribe works: your topics go through five steps (find, keep only new, rank, summarize, deliver). The AI model runs on your laptop with Ollama, or free in the cloud with GitHub Actions and a Kaggle GPU." width="100%">
 </p>
+
+## Easy setup (no file editing)
+
+One repository, one page. Scribe asks every question once, remembers the answers, and (in the cloud) starts the pipeline for you.
+
+**1. Start the setup app**
+
+- **Windows:** download or clone this repository and double-click **`start.bat`**.
+- **macOS / Linux:** `bash start.sh`
+
+It finds Python 3.11+ ([download](https://www.python.org/downloads/) if missing), installs Scribe into a private `.venv`, and opens the setup page in your browser. (By hand: `pip install -e .` then `scribe setup`.)
+
+**2. First time: answer the questions.** Already set up: the page says **"Your settings are saved"** and offers **Run now with my saved settings** or **Change my settings**.
+
+| Question | What you give |
+|---|---|
+| **Topics** | Any field, one per line. Broad headings are enough: Scribe writes the detailed searches |
+| **Research questions** *(optional)* | Specific things you want answered, e.g. "Does retrieval augmentation reduce hallucinations in small models?". Each is followed like its own topic |
+| **Learn each field first** | On by default: Scribe works out the field's best-known papers, journals and authors ([details](#learning-your-field)) |
+| **Your key publications** *(optional)* | DOIs, links or titles. They guide the search but never make up more than 30% of what Scribe learns |
+| **Email** | Where the digest goes, the Gmail that sends it, and a Gmail app password (links on the page) |
+| **Kaggle** *(cloud)* | Username and API key for the free GPU (links on the page) |
+| **GitHub** *(cloud)* | One token. A link on the page opens GitHub with the right permissions ticked |
+| **When** *(cloud)* | Time, timezone and days |
+
+**3. Choose where it runs.**
+
+**In the cloud (recommended): free, and no computer has to stay on.** Press **▶ Save, launch and start**. Using only this one repository, Scribe then, on your behalf:
+
+1. makes your own copy (fork) of Scribe on GitHub and switches GitHub Actions on;
+2. stores your Kaggle login, Gmail password, addresses and your topics as **encrypted GitHub secrets**;
+3. writes your daily time into the schedule (converted to UTC);
+4. starts a short test run and shows its progress.
+
+After that it runs by itself every day on a Kaggle GPU with **Qwen3-30B-A3B**, and GitHub emails you the digest. The list of papers you have already seen is kept on the **`scribe-state`** branch of your copy, so no second repository is needed.
+
+> **Privacy:** a copy of a public repository is public, so the `scribe-state` branch is too. It holds paper links and titles, summaries and your topic names. It never holds passwords, keys or email addresses, and the digests themselves are only emailed. For a private history, give the workflow a `RESULTS_DEPLOY_KEY` and `RESULTS_REPO` (see [deploy/SETUP.txt](deploy/SETUP.txt)).
+
+**On this computer:** choose the AI model (free local Ollama, or a hosted one), then **Save**, **Check everything**, **Send a test email** and **▶ Start**. Scribe runs in the background and emails you in a few minutes.
+
+**Answered once, asked again only when you want.** Settings are stored in `configs/` and the private `.env`. If the configuration already exists, Scribe says so and asks **"Do you want to update it?"**. **No** changes nothing and goes straight on to running the pipeline; **Yes** updates only what you changed. A blank key field means "keep the saved one".
+
+The page only listens on `127.0.0.1` and needs a one-time token, so other websites and other computers can't reach it. Press **Ctrl+C** in the terminal to close it. Prefer the terminal? Use the quick start below.
+
+### Learning your field
+
+With *Learn each field first* on, Scribe builds a **field profile** for every topic and question (refreshed monthly). It works the same for any field, because it uses OpenAlex, which covers all of them:
+
+- **Landmark papers:** the field's most-cited recent papers (per year), plus papers the AI names from its own knowledge. Each AI-named paper is kept **only if OpenAlex finds a work with almost the same title**, so nothing invented gets in.
+- **Your key publications** are added on top but capped at 30% of the landmarks, so the field always supplies the majority.
+- From the landmarks Scribe learns the **core journals** and the **key authors**.
+- Every day it then also looks for **new papers that cite a landmark** and **recent on-topic papers by a key author**, and ranks papers higher when they do (or appear in a core journal). The digest says why: "cites 2 landmark papers of this field".
+
+`scribe profile` shows what was learned. `scribe profile --check` compares it with the normal search over the same days: how many of the normal search's papers the profile recognises, and how many on-topic papers it adds. Nothing in the existing search or ranking changes unless this is switched on.
+
+> OpenAlex gives each network a free daily budget. If it runs out, searches pause until it resets. A free key (`OPENALEX_API_KEY` in `.env`, [get one](https://help.openalex.org/api/authentication/)) gives you your own.
+
+---
 
 ## Quick start (5 minutes)
 
@@ -23,6 +81,7 @@ pip install "git+https://github.com/anandulle/scribe.git"
 
 mkdir ~/scribe && cd ~/scribe
 scribe init                 # creates configs/config.yaml and .env in this folder
+                            # (or run `scribe setup` for the point-and-click page instead)
 ollama pull qwen3:8b        # the AI model, one-time download (~5 GB)
 ```
 
@@ -179,6 +238,8 @@ Between 17:00 and 18:00 a notice says Scribe is done for the day. On Linux, `sch
 
 ## Run it in the cloud (no laptop needed)
 
+> **Easiest:** run `scribe setup`, choose *In the cloud*, and it does every step below for you ([see above](#easy-setup-no-file-editing)). The manual steps are kept here for reference.
+
 Scribe can run by itself every weekday from **GitHub Actions**, with the AI model (**Qwen3-30B-A3B** through
 vLLM) on **Kaggle's free T4 × 2 GPUs**. It costs nothing, needs no paid AI API, and no computer has to stay on.
 **Everything it makes stays private:** each digest is saved in your private results repository, and an email
@@ -223,7 +284,8 @@ After changing `schedule:`, run `scribe schedule install` again.
 
 | Symptom | What to do |
 |---|---|
-| "no config found" | Run `scribe init` in the folder you run Scribe from |
+| "no config found" | Run `scribe setup` (or `scribe init`) in the folder you run Scribe from |
+| Setup page won't open | Open the address printed in the terminal (`http://127.0.0.1:8765/`) yourself; use `scribe setup --port 9000` if the port is busy |
 | `scribe doctor` shows ✗ | It says what's missing: password, model or config |
 | "Email login failed" | Create a new Gmail app password and put it in `.env` |
 | The AI model isn't running | Scribe starts the Ollama app itself; otherwise open Ollama |
@@ -236,7 +298,10 @@ After changing `schedule:`, run `scribe schedule install` again.
 
 ```
 src/scribe/
-  cli.py            the `scribe` command (init, run, doctor, test-email, schedule)
+  cli.py            the `scribe` command (setup, profile, init, run, doctor, test-email, schedule)
+  setup_ui.py       `scribe setup`: the local point-and-click setup page (templates/setup.html)
+  cloud.py          the one-time cloud setup: your GitHub copy, secrets, schedule, first run
+  sources/field_profile.py   learns each field's landmark papers, journals and authors
   templates/        starter config.yaml and .env, written by `scribe init`
   pipeline.py       one run: find → filter → rank → summarize → folder + email
   scheduler.py      weekday popups and the background job

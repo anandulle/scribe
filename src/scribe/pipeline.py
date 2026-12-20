@@ -28,6 +28,7 @@ from scribe.config import (
     get_digest_config,
     get_extraction_config,
     get_llm_config,
+    get_profile_config,
     get_ranking_config,
     get_recency_config,
     get_schedule_config,
@@ -44,6 +45,7 @@ from scribe.processing.ranking import pick_top, rate_batch, shortlist
 from scribe.processing.summarize import summarize_item
 from scribe.sources import enrich as _enrich
 from scribe.sources import extract as _extract
+from scribe.sources import field_profile as _field
 from scribe.sources.query_writer import get_queries
 from scribe.sources.search import search
 from scribe.storage.state import add_item, init_db, remove_items
@@ -53,7 +55,7 @@ logger = logging.getLogger(__name__)
 # Fields from the ranking step that the summary keeps (they win over the summary's own).
 _CARRY_OVER = ("relevance_score", "importance_score", "rank_score", "venue", "venue_impact",
                "senior_author", "senior_h_index", "institutions", "citations", "also_seen_at",
-               "pdf_url", "code_url", "source", "published_date", "source_query")
+               "pdf_url", "code_url", "source", "published_date", "source_query", "field_signals")
 
 
 @dataclass
@@ -160,6 +162,24 @@ def collect_topic(config: dict, dry_run: bool = False, taken: set[str] | None = 
                         drop_undated=bool(recency.get("drop_undated")),
                         source_options=get_source_options(config))
     logger.info("Search returned %d result(s)", len(candidates))
+
+    # Optional: the field's best-known papers, journals and authors (extra candidates + a "fit" score).
+    profile = None
+    profile_cfg = get_profile_config(config)
+    mailto = (config.get("openalex") or {}).get("mailto") or None
+    if profile_cfg["enabled"]:
+        try:
+            profile = _field.get_profile(topic, profile_cfg, client, Path(db_path).parent / "field_profiles.json",
+                                         mailto)
+            if profile:
+                known = {c["url"] for c in candidates} | {d for d in map(_enrich.doi_of, candidates) if d}
+                for extra in _field.channel_candidates(profile, recency.get("max_age_days"),
+                                                       int(profile_cfg["channel_results"]), mailto):
+                    if extra["url"] not in known and _enrich.doi_of(extra) not in known:
+                        candidates.append(extra)
+        except Exception as exc:  # noqa: BLE001 — the profile only adds to the normal search
+            logger.warning("Field profile skipped for %r: %s", topic, exc)
+            profile = None
     if not candidates:
         return run
     _fill_missing_text(candidates)
@@ -177,6 +197,10 @@ def collect_topic(config: dict, dry_run: bool = False, taken: set[str] | None = 
     shortlist(new_items, topic, 0)                     # topic similarity for every paper
     if ranking.get("enrich", True):
         _enrich.enrich(new_items, mailto=(config.get("openalex") or {}).get("mailto") or None)
+    if profile:
+        _field.annotate(new_items, profile, mailto)
+        if "field" not in weights:
+            weights = {**weights, "field": float(profile_cfg["weight"])}
     pre = pick_top(new_items, 0, weights)
     n_cand = ranking["candidates"] or len(pre)
     candidates, rest = pre[:n_cand], pre[n_cand:]
@@ -263,7 +287,7 @@ def _deliver_digest(runs: list[TopicRun], cfg: dict, dry_run: bool, scheduled: b
                 text=writeup.render_email(sections, today, folder, attached=attach),
                 html=writeup.render_html(sections, today, folder, attached=attach),
                 zip_path=zip_path if attach else None,
-                files=[folder / "digest.html", *sorted(folder.glob("*.md"))] if attach else None)
+                files=[folder / "digest.html", *sorted(folder.glob("*.md"), key=lambda p: p.name)] if attach else None)
     except (DeliveryError, ValueError, OSError) as exc:
         logger.error("Saving or sending failed: %s", exc)
         print(f"ERROR: sending failed: {exc}", file=sys.stderr)

@@ -3,10 +3,13 @@ name: daily-digest
 # GitHub Actions is only the scheduler + the courier:
 #   1. upload config + "already seen" history + a job file to a PRIVATE Kaggle dataset
 #   2. run deploy/kaggle_run.py on a Kaggle GPU (vLLM + Qwen3-30B-A3B on T4 x2, then the normal `scribe run`)
-#   3. save the digest in your PRIVATE results repository, whose publisher locks it and emails you a link and a
-#      one-time code (if saving fails, the digest itself is emailed from here)
-#   4. only after that, save the updated history there too. Nothing generated is ever kept in this public repo,
-#      and this public log shows no topic, paper or file name.
+#   3. email you the digest from here (Gmail). If RESULTS_DEPLOY_KEY is set, the digest is instead saved in your
+#      PRIVATE results repository, whose publisher locks it and emails you a link and a one-time code (if saving
+#      fails, the digest itself is emailed from here)
+#   4. only after that, save the "already seen" history: on the `scribe-state` branch of THIS repository (the
+#      default; in a public repository that branch is public: paper links, titles, summaries and topic names, no
+#      keys, passwords or addresses), or in the private results repository when RESULTS_DEPLOY_KEY is set.
+#      The digest itself is never stored in this repository, and this log shows no topic, paper or file name.
 on:
   schedule:
     - cron: "30 3 * * 1-5"      # Mon–Fri 03:30 UTC = 09:00 IST (GitHub cron is always UTC)
@@ -26,7 +29,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read                # everything generated goes to the private results repository, never here
+  contents: write               # only to push the `scribe-state` history branch (the digest is never committed here)
 
 jobs:
   digest:
@@ -75,9 +78,10 @@ jobs:
           fi
           echo "Kaggle login works"
 
-      - name: Load the seen-papers history (private results repository)
+      - name: Load the seen-papers history (the scribe-state branch, or the private results repository)
         if: ${{ inputs.resend_last != true }}
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           RESULTS_DEPLOY_KEY: ${{ secrets.RESULTS_DEPLOY_KEY }}
           RESULTS_REPO: ${{ vars.RESULTS_REPO }}
         run: python deploy/save_result.py --load-state state
@@ -180,10 +184,11 @@ jobs:
           mkdir -p out
           kaggle kernels output "$KAGGLE_USERNAME/scribe-run" -p out -o -q
 
-      - name: Save the digest (private results repository; it is locked there and you get a link + code)
+      - name: Save the digest (private results repository only; otherwise it is just emailed below)
         id: save
         if: ${{ inputs.resend_last != true }}
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           RESULTS_DEPLOY_KEY: ${{ secrets.RESULTS_DEPLOY_KEY }}
           RESULTS_REPO: ${{ vars.RESULTS_REPO }}
           SMOKE: ${{ inputs.smoke_test == true }}
@@ -201,6 +206,7 @@ jobs:
       - name: Save the seen-papers history (only after the digest was delivered)
         if: ${{ inputs.smoke_test != true && inputs.resend_last != true }}
         env:
+          GITHUB_TOKEN: ${{ github.token }}
           RESULTS_DEPLOY_KEY: ${{ secrets.RESULTS_DEPLOY_KEY }}
           RESULTS_REPO: ${{ vars.RESULTS_REPO }}
         run: python deploy/save_result.py --save-state out

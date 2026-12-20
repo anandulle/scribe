@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scribe setup</title>
+<style>
+  :root { --ink:#1d2433; --muted:#5b6578; --line:#dfe3ec; --bg:#f5f6fa; --card:#fff; --accent:#2f5bea; --ok:#1a7f4b; --bad:#b3261e; --warn:#8a5a00; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
+  main { max-width:780px; margin:0 auto; padding:32px 20px 90px; }
+  h1 { margin:0 0 4px; font-size:28px; }
+  .sub { color:var(--muted); margin:0 0 24px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px 22px; margin-bottom:18px; }
+  h2 { margin:0 0 4px; font-size:18px; }
+  h2 span.n { display:inline-block; width:26px; height:26px; line-height:26px; text-align:center; border-radius:50%; background:var(--accent); color:#fff; font-size:14px; margin-right:8px; }
+  .hint { color:var(--muted); font-size:14px; margin:0 0 12px; }
+  label { display:block; font-weight:600; margin:14px 0 4px; }
+  label.check { font-weight:400; display:flex; gap:8px; align-items:flex-start; margin-top:12px; }
+  label.check input { margin-top:5px; }
+  input[type=text], input[type=email], input[type=password], input[type=number], input[type=time], select, textarea {
+    width:100%; padding:10px 12px; border:1px solid var(--line); border-radius:8px; font:inherit; background:#fff; }
+  textarea { min-height:90px; resize:vertical; }
+  input:focus, textarea:focus, select:focus { outline:2px solid var(--accent); border-color:transparent; }
+  ol.steps { margin:8px 0 0; padding-left:22px; font-size:15px; } ol.steps li { margin:4px 0; }
+  a { color:var(--accent); }
+  .row { display:flex; gap:14px; flex-wrap:wrap; } .row > div { flex:1; min-width:170px; }
+  button { font:inherit; font-weight:600; border:0; border-radius:8px; padding:10px 18px; cursor:pointer; background:var(--accent); color:#fff; }
+  button.secondary { background:#e9ecf5; color:var(--ink); }
+  button:disabled { opacity:.5; cursor:default; }
+  .actions { display:flex; gap:10px; flex-wrap:wrap; margin-top:14px; }
+  .start { font-size:20px; padding:16px 34px; background:var(--ok); }
+  .msg { margin-top:10px; font-size:14px; min-height:20px; } .msg.ok { color:var(--ok); } .msg.bad { color:var(--bad); }
+  pre { background:#10151f; color:#d6deeb; padding:12px; border-radius:8px; font-size:13px; max-height:280px; overflow:auto; white-space:pre-wrap; margin:12px 0 0; }
+  .pill { display:inline-block; font-size:13px; font-weight:400; padding:2px 10px; border-radius:99px; background:#e9ecf5; margin-left:6px; }
+  .pill.ok { background:#d9f2e4; color:var(--ok); } .pill.bad { background:#fbe0de; color:var(--bad); }
+  details { margin-top:10px; } summary { cursor:pointer; color:var(--accent); font-size:14px; }
+  .hidden { display:none !important; }
+  body.saved-mode .gohide, body.saved-mode #form { display:none !important; }
+  .modes { display:flex; gap:12px; flex-wrap:wrap; }
+  .modes label { flex:1; min-width:250px; border:1px solid var(--line); border-radius:10px; padding:12px 14px; margin:0; font-weight:400; cursor:pointer; background:#fff; display:block; }
+  .modes input { margin-right:8px; } .modes b { display:block; }
+  .modes label.on { border-color:var(--accent); background:#f1f5ff; }
+  .days { display:flex; gap:8px; flex-wrap:wrap; } .days label { font-weight:400; margin:0; display:flex; gap:4px; align-items:center; }
+  .ask { border:2px solid var(--warn); background:#fff8e6; }
+  .ask h2 { color:var(--warn); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Scribe setup</h1>
+  <p class="sub">Scribe finds the best new papers on <b>any topic</b>, in any field, and emails you a digest.</p>
+
+  <section class="ask hidden" id="saved" style="border-color:var(--ok);background:#f0fbf5">
+    <h2 style="color:var(--ok)">Your settings are saved</h2>
+    <p id="saved_text"></p>
+    <div class="actions">
+      <button id="btn_runsaved" class="start" style="font-size:17px;padding:12px 24px">▶ Run now with my saved settings</button>
+      <button id="btn_change" class="secondary">Change my settings</button>
+    </div>
+    <p class="hint">Running changes nothing: your answers stay exactly as saved.</p>
+  </section>
+  <p class="hint hidden" id="firsttime"><b>First time here?</b> Answer the questions below once. Scribe remembers them, so next time you only press one button.</p>
+
+<div id="form">
+
+  <section>
+    <h2>Where should Scribe run?</h2>
+    <div class="modes">
+      <label id="m_cloud"><input type="radio" name="mode" value="cloud"><b>In the cloud, every day (recommended)</b>
+        Free. Runs on GitHub and a Kaggle GPU with the Qwen3-30B-A3B model, so no computer has to stay on. One-time setup here.</label>
+      <label id="m_local"><input type="radio" name="mode" value="local"><b>On this computer</b>
+        Uses the free Ollama model on your own machine. Runs only when your computer is on.</label>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="n">1</span>What do you want to follow?</h2>
+    <label for="topics">Topics</label>
+    <p class="hint">One per line. Broad headings are enough; the AI writes the detailed searches.</p>
+    <textarea id="topics" placeholder="quantum error correction&#10;LLM agents for software engineering&#10;monetary policy and inflation"></textarea>
+    <label for="questions">Research questions <span class="pill">optional</span></label>
+    <p class="hint">Specific things you want answered, one per line. Each is followed like its own topic.</p>
+    <textarea id="questions" style="min-height:70px" placeholder="Does retrieval augmentation reduce hallucinations in small models?"></textarea>
+    <label class="check"><input type="checkbox" id="use_profile">
+      <span><b>Learn each field first (recommended).</b> Whatever the field, Scribe works out its best-known papers, journals and authors, then looks for new papers that build on them and ranks those higher.</span></label>
+    <label for="my_papers">Your own key publications <span class="pill">optional</span></label>
+    <p class="hint">DOIs, links or titles, one per line. They guide the search, but most of what Scribe learns comes from the field itself.</p>
+    <textarea id="my_papers" style="min-height:70px"></textarea>
+    <div class="row">
+      <div><label for="max_age_days">Only papers from the last (days)</label>
+        <input type="number" id="max_age_days" min="0" max="365" value="3"></div>
+      <div><label for="top_n">Top papers per topic in the email</label>
+        <input type="number" id="top_n" min="1" max="10" value="3"></div>
+    </div>
+    <p class="hint cloudonly">In the cloud use at most 8 topics and questions together (the daily run is limited to two hours).</p>
+  </section>
+
+  <section>
+    <h2><span class="n">2</span>Where should the digest go?</h2>
+    <label for="email_to">Send the digest to</label>
+    <input type="email" id="email_to" placeholder="you@gmail.com" autocomplete="off">
+    <p class="hint">Several people? Separate the addresses with commas.</p>
+    <label for="email_from">Gmail address that sends it</label>
+    <input type="email" id="email_from" placeholder="you@gmail.com" autocomplete="off">
+    <label for="smtp_password">Gmail app password <span id="pw_pill" class="pill hidden ok">already saved</span></label>
+    <input type="password" id="smtp_password" placeholder="16 letters, e.g. abcd efgh ijkl mnop" autocomplete="off">
+    <details open>
+      <summary>How do I get an app password? (2 minutes, free)</summary>
+      <ol class="steps">
+        <li>Open <a href="https://myaccount.google.com/signinoptions/twosv" target="_blank" rel="noopener">Google 2-Step Verification</a> and turn it on (skip if it already is).</li>
+        <li>Open <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">Google App passwords</a>.</li>
+        <li>Type any name, for example <b>Scribe</b>, and press <b>Create</b>.</li>
+        <li>Copy the 16-letter password Google shows and paste it above. Spaces don't matter.</li>
+      </ol>
+      <p class="hint">This is not your normal Gmail password and can only send mail. Delete it any time on the same page.</p>
+    </details>
+  </section>
+
+  <!-- ================= this computer ================= -->
+  <section class="localonly">
+    <h2><span class="n">3</span>The AI model</h2>
+    <label for="llm_provider">Which AI should write the summaries?</label>
+    <select id="llm_provider">
+      <option value="ollama">Free, on my computer (Ollama), recommended</option>
+      <option value="openai">OpenAI (paid, needs an API key)</option>
+      <option value="anthropic">Anthropic Claude (paid, needs an API key)</option>
+    </select>
+    <div id="box_ollama">
+      <ol class="steps">
+        <li>Install <b>Ollama</b> (free): <a href="https://ollama.com/download" target="_blank" rel="noopener">ollama.com/download</a>. Open it once.</li>
+        <li>Press the button below to download the model (one time, about 5 GB).</li>
+      </ol>
+      <p>Ollama: <span id="p_ollama" class="pill">checking</span> &nbsp; Model: <span id="p_model" class="pill">checking</span></p>
+      <div class="actions"><button class="secondary" id="btn_pull">Download the AI model</button></div>
+    </div>
+    <div id="box_hosted" class="hidden">
+      <label for="llm_model">Model name</label>
+      <input type="text" id="llm_model" placeholder="e.g. gpt-4o-mini or claude-haiku-4-5">
+      <label for="api_key">API key <span id="key_pill" class="pill hidden ok">already saved</span></label>
+      <input type="password" id="api_key" autocomplete="off">
+      <p class="hint">Get a key: <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">OpenAI</a> ·
+        <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">Anthropic</a>.</p>
+    </div>
+  </section>
+
+  <!-- ================= the cloud ================= -->
+  <section class="cloudonly">
+    <h2><span class="n">3</span>Kaggle: the free GPU</h2>
+    <p class="hint">Kaggle lends Scribe a GPU for about 20 minutes a day, free. The model is Qwen3-30B-A3B; nothing to choose or install.</p>
+    <ol class="steps">
+      <li>Create a free account at <a href="https://www.kaggle.com/account/login?phase=startRegisterTab" target="_blank" rel="noopener">kaggle.com</a> (skip if you have one).</li>
+      <li>Open <a href="https://www.kaggle.com/settings" target="_blank" rel="noopener">Kaggle settings</a> and <b>verify your phone number</b>. Kaggle requires this for GPU and internet.</li>
+      <li>On the same page, under <b>API</b>, press <b>Create New Token</b>. It gives a username and a key (a long text, often starting with KGAT_).</li>
+    </ol>
+    <label for="kaggle_username">Kaggle username</label>
+    <input type="text" id="kaggle_username" autocomplete="off">
+    <label for="kaggle_key">Kaggle API key <span id="kk_pill" class="pill hidden ok">already saved</span></label>
+    <input type="password" id="kaggle_key" autocomplete="off">
+  </section>
+
+  <section class="cloudonly">
+    <h2><span class="n">4</span>GitHub: the daily scheduler</h2>
+    <p class="hint">GitHub starts the run every day and sends the email. Scribe uses <b>your own copy of the Scribe repository only</b>; the list of papers you have already seen is kept on its <code>scribe-state</code> branch. If your copy is public, that list (paper links and titles, topic names; never passwords or keys) is public.</p>
+    <ol class="steps">
+      <li>Have a free <a href="https://github.com/signup" target="_blank" rel="noopener">GitHub account</a> (skip if you have one).</li>
+      <li><a href="https://github.com/settings/tokens/new?scopes=repo,workflow&description=Scribe%20setup" target="_blank" rel="noopener">Open this link</a>: it fills in the name and ticks <b>repo</b> and <b>workflow</b> for you. Set <b>Expiration</b> to <b>No expiration</b> (or 1 year), press <b>Generate token</b> at the bottom, copy the token (starts with ghp_) and paste it below.</li>
+    </ol>
+    <label for="github_token">GitHub token <span id="gh_pill" class="pill hidden ok">already saved</span></label>
+    <input type="password" id="github_token" autocomplete="off">
+    <p class="hint">It stays in the private file <code>.env</code> on this computer, and is only used to set things up and check progress.</p>
+  </section>
+
+  <section class="cloudonly">
+    <h2><span class="n">5</span>When should it run?</h2>
+    <div class="row">
+      <div><label for="run_time">Time of day</label><input type="time" id="run_time" value="09:00"></div>
+      <div><label for="timezone">Your timezone</label><input type="text" id="timezone" placeholder="Asia/Kolkata"></div>
+    </div>
+    <label>Days</label>
+    <div class="days" id="days"></div>
+    <p class="hint">The email arrives 20-40 minutes after the start time (the GPU needs that long). GitHub's clock does not follow daylight saving: if your clocks change, run this setup again to move the time.</p>
+  </section>
+
+</div><!-- /form -->
+
+  <section class="ask hidden" id="ask">
+    <h2 id="ask_title">Configuration already exists</h2>
+    <p id="ask_text"></p>
+    <div class="actions">
+      <button id="ask_no" class="secondary">No, keep it and continue</button>
+      <button id="ask_yes">Yes, update it</button>
+    </div>
+  </section>
+
+  <section id="gosec">
+    <h2 class="gohide"><span class="n" id="last_n">6</span>Save and go</h2>
+    <div id="local_actions" class="actions localonly gohide">
+      <button id="btn_save">Save my settings</button>
+      <button class="secondary" id="btn_check">Check everything</button>
+      <button class="secondary" id="btn_test">Send a test email</button>
+    </div>
+    <div id="msg" class="msg"></div>
+    <div class="actions gohide">
+      <button class="start" id="btn_start">▶ Start</button>
+      <button class="secondary cloudonly" id="btn_full">Run the full digest now</button>
+    </div>
+    <p class="hint localonly gohide">Start runs Scribe in the background. You can close this page; the digest arrives by email in a few minutes.</p>
+    <p class="hint cloudonly gohide">The first start is a short test run (one topic) so you can see that everything works. After that, Scribe runs by itself at the time you chose. If your settings are already on GitHub, nothing is changed unless you say so.</p>
+    <pre id="log" class="hidden"></pre>
+  </section>
+</main>
+
+<script>
+const TOKEN = "__TOKEN__";
+const $ = id => document.getElementById(id);
+const DAYS = [["mon","Mon"],["tue","Tue"],["wed","Wed"],["thu","Thu"],["fri","Fri"],["sat","Sat"],["sun","Sun"]];
+const api = (path, body) => fetch(path, body === undefined
+  ? { headers: { "X-Scribe-Token": TOKEN } }
+  : { method: "POST", headers: { "X-Scribe-Token": TOKEN, "Content-Type": "application/json" }, body: JSON.stringify(body) })
+  .then(r => r.json());
+const lines = id => $(id).value.split("\n").map(s => s.trim()).filter(Boolean);
+const mode = () => document.querySelector("input[name=mode]:checked").value;
+
+function say(text, kind) { const m = $("msg"); m.textContent = text; m.className = "msg " + (kind || ""); }
+function pill(id, ok, yes, no) { const p = $(id); p.textContent = ok ? yes : no; p.className = "pill " + (ok ? "ok" : "bad"); }
+function busy(on) { ["btn_start","btn_full","btn_save","btn_check","btn_test","btn_pull"].forEach(b => $(b).disabled = on); }
+
+function form() {
+  return {
+    mode: mode(), topics: lines("topics"), questions: lines("questions"), my_papers: lines("my_papers"),
+    use_profile: $("use_profile").checked, max_age_days: +$("max_age_days").value, top_n: +$("top_n").value,
+    email_to: $("email_to").value, email_from: $("email_from").value, smtp_password: $("smtp_password").value,
+    llm_provider: $("llm_provider").value, llm_model: $("llm_model").value, api_key: $("api_key").value,
+    kaggle_username: $("kaggle_username").value, kaggle_key: $("kaggle_key").value, github_token: $("github_token").value,
+    run_time: $("run_time").value, timezone: $("timezone").value.trim(),
+    run_days: DAYS.map(d => d[0]).filter(d => $("day_" + d).checked),
+  };
+}
+function showMode() {
+  const cloud = mode() === "cloud";
+  document.querySelectorAll(".cloudonly").forEach(e => e.classList.toggle("hidden", !cloud));
+  document.querySelectorAll(".localonly").forEach(e => e.classList.toggle("hidden", cloud));
+  $("m_cloud").classList.toggle("on", cloud); $("m_local").classList.toggle("on", !cloud);
+  $("last_n").textContent = cloud ? "6" : "4";
+  $("btn_start").textContent = cloud ? "▶ Save, launch and start" : "▶ Start";
+  const hosted = $("llm_provider").value !== "ollama";
+  $("box_ollama").classList.toggle("hidden", hosted); $("box_hosted").classList.toggle("hidden", !hosted);
+}
+async function load() {
+  DAYS.forEach(([d, label]) => { $("days").insertAdjacentHTML("beforeend",
+    `<label><input type="checkbox" id="day_${d}"> ${label}</label>`); });
+  const s = await api("/api/state");
+  document.querySelector(`input[name=mode][value=${s.mode || "cloud"}]`).checked = true;
+  $("topics").value = s.topics.join("\n"); $("questions").value = s.questions.join("\n");
+  $("use_profile").checked = s.use_profile; $("my_papers").value = s.my_papers.join("\n");
+  $("max_age_days").value = s.max_age_days; $("top_n").value = s.top_n;
+  $("email_to").value = s.email_to; $("email_from").value = s.email_from;
+  $("llm_provider").value = s.llm_provider; $("llm_model").value = s.llm_provider === "ollama" ? "" : s.llm_model;
+  $("kaggle_username").value = s.kaggle_username || "";
+  $("run_time").value = s.run_time;
+  $("timezone").value = s.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+  DAYS.forEach(([d]) => $("day_" + d).checked = s.run_days.includes(d));
+  [["pw_pill", s.has_password], ["key_pill", s.has_api_key], ["kk_pill", s.has_kaggle_key], ["gh_pill", s.has_github_token]]
+    .forEach(([id, on]) => $(id).classList.toggle("hidden", !on));
+  showMode();
+  showSaved(s);
+  if (s.ollama) { pill("p_ollama", s.ollama.installed, "installed", "not found"); pill("p_model", s.ollama.model_ready, "ready", "not downloaded"); }
+  if (s.cloud && s.cloud.repo) say(`Cloud is set up: ${s.cloud.when || ""} (${s.cloud.repo}).`, "ok");
+}
+
+// Already set up: show a short summary and one button, not the whole form.
+function showSaved(s) {
+  const on = s.saved && !changing;
+  document.body.classList.toggle("saved-mode", on);
+  $("saved").classList.toggle("hidden", !on);
+  $("firsttime").classList.toggle("hidden", s.saved || changing);
+  if (!on) return;
+  const m = s.summary, items = m.topics.concat(m.questions.map(q => "“" + q + "”"));
+  $("saved_text").textContent = "Following: " + items.join("; ") + ". Runs: " + m.runs + "."
+    + (m.repo ? " GitHub copy: " + m.repo + "." : "") + (m.email_to ? " Digest goes to " + m.email_to + "." : "");
+}
+let changing = false;
+
+// A yes/no question that blocks until the user answers. Resolves true (update) or false (keep).
+function ask(title, text) {
+  return new Promise(res => {
+    $("ask_title").textContent = title; $("ask_text").textContent = text; $("ask").classList.remove("hidden");
+    $("ask").scrollIntoView({ behavior: "smooth", block: "center" });
+    const done = v => { $("ask").classList.add("hidden"); res(v); };
+    $("ask_yes").onclick = () => done(true); $("ask_no").onclick = () => done(false);
+  });
+}
+
+// ---- this computer ----
+async function saveLocal(interactive) {
+  let r = await api("/api/save", form());
+  if (!r.ok) { say(r.error || "Could not save.", "bad"); return null; }
+  if (r.status === "needs_confirm") {
+    const yes = await ask("Settings already exist",
+      "Your settings are already saved on this computer. What you typed would change: " + r.changes.join(", ") +
+      ". Do you want to update them?");
+    if (!yes) { say("Kept your saved settings.", "ok"); return "kept"; }
+    r = await api("/api/save", { ...form(), confirm_update: true });
+    if (!r.ok) { say(r.error || "Could not save.", "bad"); return null; }
+  }
+  say(r.status === "unchanged" ? "Your settings are already saved, nothing to change." : "Saved.", "ok");
+  await load(); return r.status;
+}
+let poll = null;
+function watch() {
+  $("log").classList.remove("hidden"); clearInterval(poll);
+  poll = setInterval(async () => {
+    const s = await api("/api/status");
+    $("log").textContent = s.log; $("log").scrollTop = $("log").scrollHeight;
+    if (!s.running) {
+      clearInterval(poll); const good = s.exit_code === 0;
+      say(good ? s.label + ": finished. If there was news, the email is on its way." : s.label + ": stopped with a problem, see the log below.", good ? "ok" : "bad");
+      busy(false); load();
+    }
+  }, 1500);
+}
+async function launchLocal(path, label, needSave) {
+  if (needSave && !(await saveLocal())) return;
+  const r = await api(path, {});
+  if (!r.ok) { say(r.error || "Something is already running, wait for it to finish.", "bad"); return; }
+  busy(true); say(label + "…", ""); watch();
+}
+
+// ---- the cloud ----
+async function startCloud(update, path) {
+  const r = await api(path || "/api/cloud-launch", { ...form(), update });
+  if (!r.ok) { say(r.error || "Could not start.", "bad"); return; }
+  busy(true); say("Working on it…", ""); $("log").classList.remove("hidden"); clearInterval(poll);
+  poll = setInterval(async () => {
+    const s = await api("/api/cloud-status");
+    let text = s.log.join("\n");
+    if (s.error) text += "\n✗ " + s.error;
+    if (s.run) text += `\nGitHub run: ${s.run.status}${s.run.conclusion ? " (" + s.run.conclusion + ")" : ""}${s.run.url ? "\n" + s.run.url : ""}`;
+    $("log").textContent = text; $("log").scrollTop = $("log").scrollHeight;
+    if (s.running) return;
+    if (s.error) { clearInterval(poll); busy(false); say(s.error, "bad"); return; }
+    const st = s.run && s.run.status;
+    if (st === "completed") {
+      clearInterval(poll); busy(false);
+      if (s.run.conclusion === "success") say("The run finished and the digest was sent. From now on Scribe runs by itself at the scheduled time. You can close this page.", "ok");
+      else say("The run on GitHub did not succeed (" + s.run.conclusion + "). Open the link in the log to see why.", "bad");
+    } else { say("Running on GitHub and Kaggle. This takes about 20-40 minutes; you can close this page, the email will arrive anyway.", ""); }
+  }, 6000);
+}
+async function launchCloud() {
+  say("Checking GitHub…", ""); busy(true);
+  try {
+    const c = await api("/api/cloud-check", form());
+    if (!c.ok) { say(c.error || "Could not check GitHub.", "bad"); busy(false); return; }
+    if (c.configured) {
+      const same = c.unchanged ? "The answers on this page are the same as what is saved." : "The answers on this page differ from what is saved.";
+      const yes = await ask("Configuration already exists",
+        `Your cloud configuration is already on GitHub (${c.repo}${c.when ? ", " + c.when : ""}). ${same} Do you want to update it? ` +
+        "If you say no, nothing is changed and Scribe just starts a run.");
+      await startCloud(yes);
+    } else {
+      if (c.problems && c.problems.length) { say(c.problems.join(" "), "bad"); busy(false); return; }
+      await startCloud(true);
+    }
+  } catch (e) { say("Something went wrong: " + e, "bad"); busy(false); }
+}
+
+$("btn_change").onclick = async () => { changing = true; showSaved(await api("/api/state")); };
+$("btn_runsaved").onclick = async () => {
+  say("Starting…", "");
+  if (mode() === "cloud") { await startCloud(false); return; }
+  const r = await api("/api/start", {});
+  if (!r.ok) { say(r.error || "Something is already running, wait for it to finish.", "bad"); return; }
+  busy(true); say("Scribe is working…", ""); watch();
+};
+document.querySelectorAll("input[name=mode]").forEach(r => r.onchange = showMode);
+$("llm_provider").onchange = showMode;
+$("btn_save").onclick = () => saveLocal();
+$("btn_check").onclick = () => launchLocal("/api/check", "Checking your setup", true);
+$("btn_test").onclick = () => launchLocal("/api/test-email", "Sending a test email", true);
+$("btn_pull").onclick = () => launchLocal("/api/pull-model", "Downloading the AI model", true);
+$("btn_start").onclick = () => mode() === "cloud" ? launchCloud() : launchLocal("/api/start", "Scribe is working", true);
+$("btn_full").onclick = async () => {
+  if (!(await ask("Run the full digest now?", "This uses a Kaggle GPU session (about 20-40 minutes) and emails the full digest. Your settings are not changed."))) return;
+  startCloud(false, "/api/cloud-run-full");
+};
+load();
+</script>
+</body>
+</html>

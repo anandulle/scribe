@@ -1,16 +1,22 @@
 """
-save_result.py - everything Scribe keeps in your PRIVATE results repository (runs in GitHub Actions).
+save_result.py - what Scribe keeps between daily runs (runs in GitHub Actions).
 
     python deploy/save_result.py out/                  save today's digest: scribe/daily-digest-<day>[-smoke]/
     python deploy/save_result.py --load-state state/   the seen-papers history -> state/data/ (before the run)
     python deploy/save_result.py --save-state out/     out/data/ -> the history (after the digest was delivered)
 
-The repository is $RESULTS_REPO (owner/name; default <owner>/research-results), written with the deploy key in
-$RESULTS_DEPLOY_KEY, which can reach that one repository only. Nothing generated is ever put in a public place:
-the digest and the history (paper titles, summaries, your topics' searches) live only there.
+Two ways to keep things, chosen by what is set:
 
-A saved digest is locked and announced by that repository's publisher (a link and a one-time code by email), so
-the digest is emailed from here only if saving fails: $GITHUB_OUTPUT gets saved=true|false for the next step.
+  * Same repository (the default; no deploy key): only the seen-papers history is kept, on the branch
+    `scribe-state` of the Scribe repository itself, pushed with the workflow's own $GITHUB_TOKEN. The digest is not
+    stored; the email step sends it. In a public repository that branch is public (paper URLs, titles,
+    summaries and your topic names; never keys, passwords or email addresses).
+  * A separate PRIVATE results repository: $RESULTS_REPO (owner/name; default <owner>/research-results), written
+    with the deploy key in $RESULTS_DEPLOY_KEY, which can reach that one repository only. It holds the history AND
+    each digest, and its publisher locks the digest and emails a link and a one-time code, so the digest is
+    emailed from here only if saving fails.
+
+$GITHUB_OUTPUT gets saved=true|false for the next step: the email step runs unless saved=true.
 """
 
 import argparse
@@ -26,11 +32,26 @@ from pathlib import Path
 
 RESULTS_REPO = None          # tests point this at a local repository
 STATE = "state/scribe/data"  # the seen-papers history, inside the results repository
+SAME_REPO = False            # set by main(): no deploy key, history kept on a branch of the Scribe repository
+SAME_REPO_BRANCH = "scribe-state"
+SAME_REPO_STATE = "data"     # the history's folder on that branch
+
+
+def same_repo_possible() -> bool:
+    """In Actions with a token for this repository, and no separate results repository configured."""
+    return bool(os.environ.get("GITHUB_TOKEN") and os.environ.get("GITHUB_REPOSITORY")
+                and not os.environ.get("RESULTS_REPO") and not RESULTS_REPO)
+
+
+def state_dir() -> str:
+    return SAME_REPO_STATE if SAME_REPO else STATE
 
 
 def results_url() -> str:
     if RESULTS_REPO:
         return RESULTS_REPO
+    if SAME_REPO:
+        return f"https://x-access-token:{os.environ['GITHUB_TOKEN']}@github.com/{os.environ['GITHUB_REPOSITORY']}.git"
     repo = os.environ.get("RESULTS_REPO") or f"{os.environ.get('GITHUB_REPOSITORY_OWNER', '')}/research-results"
     return f"git@github.com:{repo}.git"
 
@@ -45,7 +66,7 @@ def known_hosts(path: Path) -> str:
 
 @contextlib.contextmanager
 def checkout(key: str):
-    """A fresh shallow clone of the results repository, and a git() for it."""
+    """A fresh shallow clone of the results repository (or the history branch), and a git() for it."""
     with tempfile.TemporaryDirectory() as tmp:
         env = dict(os.environ)
         if key.strip():
@@ -57,8 +78,17 @@ def checkout(key: str):
 
         def git(*a, check=True):
             return subprocess.run(["git", "-C", str(repo), *a], env=env, check=check, capture_output=True, text=True)
-        subprocess.run(["git", "clone", "-q", "--depth", "1", results_url(), str(repo)], env=env, check=True,
-                       capture_output=True, text=True)
+        if SAME_REPO:        # the history branch; the first run has none yet, so start an empty one
+            cloned = subprocess.run(["git", "clone", "-q", "--depth", "1", "--branch", SAME_REPO_BRANCH,
+                                     results_url(), str(repo)], env=env, capture_output=True, text=True)
+            if cloned.returncode != 0:
+                subprocess.run(["git", "clone", "-q", "--depth", "1", results_url(), str(repo)], env=env,
+                               check=True, capture_output=True, text=True)
+                git("checkout", "-q", "--orphan", SAME_REPO_BRANCH)
+                git("rm", "-rfq", ".", check=False)
+        else:
+            subprocess.run(["git", "clone", "-q", "--depth", "1", results_url(), str(repo)], env=env, check=True,
+                           capture_output=True, text=True)
         git("config", "user.name", "research-bot")
         git("config", "user.email", "research-bot@users.noreply.github.com")
         yield repo, git
@@ -165,7 +195,7 @@ def load_state(dest: Path, key: str) -> int:
     """Copy the saved history into dest/data (an empty start if there is none yet)."""
     (dest / "data").mkdir(parents=True, exist_ok=True)
     with checkout(key) as (repo, _git):
-        src = repo / STATE
+        src = repo / state_dir()
         files = [f for f in src.glob("*") if f.is_file()] if src.is_dir() else []
         for f in files:
             shutil.copy(f, dest / "data" / f.name)
@@ -179,11 +209,11 @@ def save_state(out: Path, key: str) -> int:
         print("No history to save.")
         return 0
     with checkout(key) as (repo, git):
-        shutil.rmtree(repo / STATE, ignore_errors=True)
-        (repo / STATE).mkdir(parents=True)
+        shutil.rmtree(repo / state_dir(), ignore_errors=True)
+        (repo / state_dir()).mkdir(parents=True)
         for f in files:
-            shutil.copy(f, repo / STATE / f.name)
-        commit_and_push(git, [STATE], "scribe: seen-papers history")
+            shutil.copy(f, repo / state_dir() / f.name)
+        commit_and_push(git, [state_dir()], "scribe: seen-papers history")
     print(f"Saved the seen-papers history ({len(files)} files).")
     return 0
 
@@ -203,10 +233,13 @@ def main(argv: list[str] | None = None) -> int:
     mode.add_argument("--load-state", action="store_true")
     mode.add_argument("--save-state", action="store_true")
     args = ap.parse_args(argv)
+    global SAME_REPO
     key = os.environ.get("RESULTS_DEPLOY_KEY", "")
-    if not key.strip() and not RESULTS_REPO:
-        print("RESULTS_DEPLOY_KEY is not set: the private results repository is required (see deploy/SETUP.txt).",
-              file=sys.stderr)
+    if not key.strip() and same_repo_possible():
+        SAME_REPO = True
+    elif not key.strip() and not RESULTS_REPO:
+        print("No place to keep the history: set RESULTS_DEPLOY_KEY (private results repository), or run in "
+              "GitHub Actions with a GITHUB_TOKEN (see deploy/SETUP.txt).", file=sys.stderr)
         _output("saved", "false")
         return 1 if (args.load_state or args.save_state) else 0
     if args.load_state:
@@ -218,6 +251,12 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: {problem}.", file=sys.stderr)
         _output("saved", "true")                  # do not email an old or failed output as today's
         return 1
+    if SAME_REPO:                                 # the history is kept in this repository; the digest is emailed
+        sent = (args.folder / "email.json").is_file()
+        print("Digests are not stored in the Scribe repository: the email carries it." if sent
+              else "No new papers today: nothing to save or send.")
+        _output("saved", "false" if sent else "true")
+        return 0
     try:
         saved = save_digest(args.folder, key)
     except Exception as exc:  # noqa: BLE001 - the next step emails the digest instead

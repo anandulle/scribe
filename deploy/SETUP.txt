@@ -1,45 +1,41 @@
-SETUP — daily digest with GitHub Actions + Kaggle (no laptop needed; every result private)
+SETUP — daily digest with GitHub Actions + Kaggle (no laptop needed; one repository)
 
-Easiest: Research Runner's one-command setup does all of this for you:
-  https://github.com/anandulle/research-runner  ->  python setup/setup.py
-The steps below are what it does, for doing it by hand.
-
-How it works
-  GitHub Actions (weekday cron) -> private Kaggle dataset "scribe-state"
+How it works (one repository: your copy of Scribe)
+  GitHub Actions (daily cron) -> private Kaggle dataset "scribe-state"
         (your config + the seen-papers history + a one-run job file)
   -> Kaggle notebook "scribe-run" on GPU T4 x2: vLLM serves Qwen3-30B-A3B (GPTQ-Int4), then the normal
      `scribe run` talks to it; the finished email is CAPTURED, not sent (deploy/run_capture.py).
-  -> GitHub Actions saves the digest in your PRIVATE results repository (<you>/research-results). Its
-     publisher locks it with a one-time code and emails you a link + the code; your Research Runner site
-     shows only that a digest is ready. If saving fails, the digest itself is emailed from here instead.
-  -> Only after that, the updated seen-papers history is saved there too (state/scribe/data).
-  Nothing generated is ever kept in this public repository, and its public log names no topic, paper or file.
+  -> GitHub Actions emails you the digest (Gmail).
+  -> Only after that, the updated seen-papers history is saved on the `scribe-state` branch of THIS repository
+     (deploy/save_result.py, pushed with the workflow's own token). The digest itself is never stored.
   Expect about 30-40 minutes per run: about 0.5 of Kaggle's 30 free GPU-hours a week per run.
 
-One-time steps (you do these; credentials are never entered by anyone but you)
+EASIEST: run `scribe setup` and choose "In the cloud". It does steps 4-6 below for you (it makes your copy of
+Scribe, stores the secrets encrypted, switches the digest on, sets the schedule and starts the smoke test),
+and it asks before changing anything that is already configured. You still do steps 1-3 (accounts and keys)
+yourself; the page links to each.
+
+One-time steps by hand (credentials are never entered by anyone but you)
 
 1. Kaggle account: kaggle.com -> verify your phone number (needed for GPU + internet).
 2. Kaggle API token: Settings -> API -> "Generate New Token" (it starts with KGAT_).
 3. Gmail app password: myaccount.google.com/apppasswords (2-step verification must be on).
-4. A PRIVATE results repository with its publisher: see Research Runner's template/results, and a deploy
-   key with write access on it (its private half is RESULTS_DEPLOY_KEY below).
-5. This repository -> Settings -> Secrets and variables -> Actions -> Secrets. Add these seven:
+4. Fork this repository. Its Actions tab -> enable workflows. Settings -> Secrets and variables -> Actions ->
+   Secrets. Add these six:
      KAGGLE_USERNAME     your Kaggle username
      KAGGLE_KEY          the Kaggle token (KGAT_...; an older username + key pair works too)
-     SMTP_PASSWORD       the Gmail app password (used only if saving fails, or for a re-send)
+     SMTP_PASSWORD       the Gmail app password
      SCRIBE_EMAIL_FROM   the Gmail address that sends it
      SCRIBE_EMAIL_TO     where it goes
-     RESULTS_DEPLOY_KEY  the deploy key's private half (required: the digest and history live there)
      SCRIBE_CONFIG       the whole text of your configs/config.yaml (your topics and settings;
                          deploy/config.kaggle.example.yaml is a starting point)
-   Variables: ENABLE_DIGEST = true (until set, the workflow does nothing). Optional: RESULTS_REPO =
-   owner/name if your results repository is not <you>/research-results.
-6. FIRST RUN = SMOKE TEST. Actions tab -> "daily-digest" -> Run workflow, leave "smoke_test" ticked.
-   Same model and GPUs, but 1 topic and 1 summarized paper and the history is NOT saved. The log should
-   show "Saved the digest (...)"; a few minutes later an email brings the link and code.
-7. Then run it with smoke_test unticked: the real run. After that the weekday schedule takes over:
-   every weekday at 09:00 IST (03:30 UTC; GitHub cron is always UTC). To change the time, edit the
-   `cron:` line in .github/workflows/daily-digest.yml.
+   Variables: ENABLE_DIGEST = true (until set, the workflow does nothing).
+5. FIRST RUN = SMOKE TEST. Actions tab -> "daily-digest" -> Run workflow, leave "smoke_test" ticked.
+   Same model and GPUs, but 1 topic and 1 summarized paper and the history is NOT saved. An email brings
+   the short digest.
+6. Then run it with smoke_test unticked: the real run. After that the schedule takes over (default Mon-Fri
+   09:00 IST = 03:30 UTC; GitHub cron is always UTC). To change the time, run `scribe setup` again, or edit
+   the `cron:` line in .github/workflows/daily-digest.yml.
    Note: GitHub switches off scheduled workflows in a public repo after 60 days with no repository
    activity; if the digest ever stops, open the Actions tab and re-enable it.
 
@@ -50,16 +46,24 @@ Faster runs: save the downloads on Kaggle (optional, one time)
   or VLLM_VERSION.
 
 Seen-papers history
-  To avoid repeats of papers you have already seen, copy the files from your laptop's data/ folder
-  (scribe_*.db and auto_queries.json, not the .log files) into your PRIVATE results repository under
-  state/scribe/data/. Skip this and the first digest simply starts fresh. Never put them anywhere public.
+  Kept on the `scribe-state` branch of your copy (folder data/): the first run creates it, every later run
+  loads it before searching and saves it after the email went out, so you never see a paper twice.
+  To avoid repeats of papers you saw on your laptop, copy its data/ files (scribe_*.db and
+  auto_queries.json, not the .log files) into that branch under data/. Skip this and the first digest
+  simply starts fresh.
 
 If something fails
   - A failed or stale Kaggle run fails the "Save the digest" step with the reason (never as "no news").
   - If the 30B model cannot start, the worker tries Qwen3-32B-AWQ, then Qwen3-14B-AWQ.
-  - Your Research Runner site's Log tab lists every run and why one failed.
+  - The Actions run page shows every step; this repository's public log names no topic, paper or file.
 
 Privacy
-  - Your topics live only in the SCRIBE_CONFIG secret and the PRIVATE Kaggle dataset.
-  - Digests and the seen-papers history live only in your PRIVATE results repository; your site gets a
-    locked copy that only the code in your email opens.
+  - Your topics live in the SCRIBE_CONFIG secret (encrypted) and the PRIVATE Kaggle dataset.
+  - The `scribe-state` branch of a PUBLIC repository is public: it holds the links, titles and summaries of
+    papers you have seen and your topic names (as folder/file names and search terms), but never keys,
+    passwords or email addresses. If that matters to you, use the private option below.
+  - Private option: make a PRIVATE results repository with a write-enabled deploy key and add the secret
+    RESULTS_DEPLOY_KEY (its private half) and, if it is not <you>/research-results, the variable
+    RESULTS_REPO = owner/name. Then the history AND each digest are kept there (the digest locked, with a
+    link and a one-time code emailed to you by that repository's publisher), and nothing is written to
+    this repository. Without RESULTS_DEPLOY_KEY the single-repository mode above is used.

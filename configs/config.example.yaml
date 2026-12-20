@@ -32,14 +32,29 @@ auto_queries:
   count: 6                  # searches per topic (the heading itself is always searched too)
   refresh_days: 7           # write fresh ones once a week
 
+# Learn each field from its best-known work. Scribe finds the field's landmark papers
+# (most cited per year, plus ones the AI names and OpenAlex confirms), then also looks for
+# new papers that CITE them or come from the field's key authors, and ranks papers higher
+# when they do (or appear in the field's core journals). Off by default.
+profile:
+  enabled: false
+  landmarks: 20             # best-known papers kept per field
+  my_papers: []             # optional: your own key publications (DOIs, links or titles);
+                            # they fill at most max_my_share of the landmarks, the field fills the rest
+  max_my_share: 0.3
+  use_ai_landmarks: true    # let the AI name landmark papers (each one is checked on OpenAlex)
+  refresh_days: 30          # relearn the field this often
+  weight: 0.2               # how much this counts in the ranking (or set ranking.weights.field)
+
 # ---------------------------------------------------------------------------
 # WHERE to look
 # ---------------------------------------------------------------------------
+# Scribe works for ANY field: physics, economics, AI, chemistry, medicine ...
 # Pick any of (all free, no key, unless noted):
-#   "pubmed"     PubMed — biomedical journals
-#   "europepmc"  Europe PMC — PubMed + bioRxiv/medRxiv preprints, with citation counts
-#   "openalex"   all journals (Nature, Cell, Lancet, JCO …), with citation counts
-#   "arxiv"      preprints in AI / computational biology
+#   "openalex"   every field and journal (Nature, Cell, Lancet, Econometrica …), with citation counts
+#   "arxiv"      preprints in physics, maths, computer science, economics, biology ...
+#   "pubmed"     PubMed — biomedical journals only (returns nothing for other fields: harmless)
+#   "europepmc"  Europe PMC — PubMed + bioRxiv/medRxiv preprints (biomedical only), with citation counts
 #   "rss"        your own feeds — list them under rss.feeds
 # The same paper found in several places appears once.
 search_provider: ["pubmed", "europepmc", "openalex", "arxiv"]
@@ -51,15 +66,18 @@ pubmed:
 
 europepmc:
   max_results: 20
-  include_preprints: true   # bioRxiv / medRxiv
+  include_preprints: true   # bioRxiv / medRxiv (biomedical topics)
 
 openalex:
   max_results: 20
   mailto: ""                # optional: your email gets you faster OpenAlex service
 
 arxiv:
-  # Subject areas (https://arxiv.org/category_taxonomy); each topic above sets its own.
-  categories: ["q-bio.QM", "q-bio.GN", "cs.LG", "cs.CV"]
+  # Subject areas (https://arxiv.org/category_taxonomy). Empty = search all of arXiv, which is right
+  # for a new topic in any field. To narrow one topic, give it its own list under `topics:`, e.g.
+  #   - topic: "quantum error correction"
+  #     arxiv: {categories: ["quant-ph"]}
+  categories: []
   max_results: 20
 
 rss:

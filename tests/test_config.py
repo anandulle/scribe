@@ -76,12 +76,12 @@ def test_explicit_db_path():
 
 def test_db_dir_constructs_slug():
     config = {"db_dir": "data", "topic": "contrastive learning"}
-    assert resolve_db_path(config) == "data/scribe_contrastive_learning.db"
+    assert Path(resolve_db_path(config)) == Path("data/scribe_contrastive_learning.db")
 
 
 def test_db_dir_slugify_punctuation():
     config = {"db_dir": "/var/db", "topic": "ML & AI: the future!"}
-    assert resolve_db_path(config) == "/var/db/scribe_ml_ai_the_future.db"
+    assert Path(resolve_db_path(config)) == Path("/var/db/scribe_ml_ai_the_future.db")
 
 
 def test_db_dir_missing_topic_raises():
@@ -96,14 +96,14 @@ def test_db_dir_empty_topic_raises():
 
 def test_fallback_default(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)  # no legacy DBs lying around
-    assert resolve_db_path({}) == "data/scribe.db"
+    assert Path(resolve_db_path({})) == Path("data/scribe.db")
 
 
 def test_production_topic_slug_stability():
     # Pin the slug for the production topic so a typo fix doesn't silently
     # abandon the DB.
     config = {"db_dir": "data", "topic": "contrastive learning"}
-    assert resolve_db_path(config) == "data/scribe_contrastive_learning.db"
+    assert Path(resolve_db_path(config)) == Path("data/scribe_contrastive_learning.db")
 
 
 def test_email_addresses_come_from_env(tmp_path, monkeypatch):

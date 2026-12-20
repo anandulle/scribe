@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "scribe"
-version = "0.9.0"
+version = "1.0.0"
 description = "Daily research digest: finds recent papers and articles on your topics, summarizes them with a local LLM, and emails you."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -20,6 +20,8 @@ dependencies = [
     "requests>=2.31",
     "pypdf>=4.0",        # PDF full text
     "feedparser>=6.0",   # RSS / Atom sources
+    "pynacl>=1.5",       # `scribe setup` cloud mode: encrypts the secrets it stores on GitHub
+    "tzdata; platform_system == 'Windows'",   # timezone names for the daily time
 ]
 
 [project.optional-dependencies]
@@ -36,7 +38,7 @@ scribe = "scribe.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-scribe = ["templates/*.yaml", "templates/*.example"]   # used by `scribe init`
+scribe = ["templates/*.yaml", "templates/*.example", "templates/*.html"]   # used by `scribe init`
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

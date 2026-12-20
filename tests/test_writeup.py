@@ -74,7 +74,7 @@ def test_daily_folder_zip_and_index(tmp_path):
     again, _ = save_daily_folder(SECTIONS, "2026-12-07", tmp_path)
     assert again.name == "daily-digest-2026-12-07-2"
     save_daily_folder(SECTIONS, "2026-11-30", tmp_path)
-    index = (tmp_path / "README.md").read_text()
+    index = (tmp_path / "README.md").read_text(encoding="utf-8")
     assert index.index("December 2026") < index.index("November 2026")
     assert "- [Mon 7 Dec](2026/12/daily-digest-2026-12-07/README.md) — 1 topic" in index
     assert "(run 2)" in index
@@ -113,7 +113,7 @@ def test_run_all_saves_folder_and_emails_top_with_zip(tmp_path, monkeypatch):
     day = tmp_path / "out" / "2026" / "12" / "daily-digest-2026-12-07"
     assert (day / "README.md").exists() and (day / "a.md").exists() and (day / "b.md").exists()
     kw = m_deliver.call_args.kwargs
-    assert [p.name for p in kw["files"]] == ["digest.html", "README.md", "a.md", "b.md"]
+    assert [p.name for p in kw["files"]] == ["digest.html", "README.md", "a.md", "b.md"]   # same order on every OS
     assert kw["zip_path"].name == "daily-digest-2026-12-07.zip"
     assert kw["subject"] == "Reader's Digest · 7 Dec 2026 — top 2 of 4 new papers"
     assert "Minor note" not in kw["text"]

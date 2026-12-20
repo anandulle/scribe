@@ -100,6 +100,9 @@ def _slugify(text: str) -> str:
     text = text.lower().strip()
     text = re.sub(r"[^\w\s-]", "", text)
     text = re.sub(r"[\s-]+", "_", text)
+    if len(text) > 60:      # a research question makes a long name: keep file names short but distinct
+        import hashlib
+        text = text[:50].rstrip("_") + "_" + hashlib.sha1(text.encode("utf-8")).hexdigest()[:8]
     return text
 
 
@@ -256,6 +259,28 @@ _RANKING_DEFAULTS: dict = {
     "weights": {"relevance": 0.35, "importance": 0.15, "venue": 0.2,
                 "group": 0.15, "citations": 0.15},
 }
+
+
+# "Field profile": learn the field's best-known papers, journals and authors, then use them to find
+# and rank new papers (sources/field_profile.py).  Off unless switched on, so old configs behave as before.
+_PROFILE_DEFAULTS: dict = {
+    "enabled": False,
+    "landmarks": 20,            # best-known papers kept per field
+    "since_years": 15,          # look back this far for landmark papers
+    "refresh_days": 30,         # relearn the field this often
+    "use_ai_landmarks": True,   # also let the AI name landmark papers (each is checked on OpenAlex)
+    "my_papers": [],            # your own key publications: DOIs, links or titles (a minority of the landmarks)
+    "max_my_share": 0.3,        # your papers fill at most this share of the landmarks
+    "channel_results": 30,      # recent papers fetched per channel (cites a landmark / key author)
+    "weight": 0.2,              # weight of "field fit" in the ranking when ranking.weights has no `field`
+}
+
+
+def get_profile_config(config: dict) -> dict:
+    cfg = _merged(config, "profile", _PROFILE_DEFAULTS)
+    mine = cfg.get("my_papers") or []
+    cfg["my_papers"] = [mine] if isinstance(mine, str) else [str(s).strip() for s in mine if str(s).strip()]
+    return cfg
 
 
 def get_ranking_config(config: dict) -> dict:

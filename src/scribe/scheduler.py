@@ -176,16 +176,27 @@ def stamp_today(data_dir: Path, name: str, today: date | None = None) -> None:
     p.write_text((today or date.today()).isoformat(), encoding="utf-8")
 
 
+def _try_lock(fh) -> None:
+    """Take an exclusive, non-blocking lock on *fh*; raises OSError if another process holds it."""
+    if sys.platform == "win32":          # no fcntl on Windows
+        import msvcrt
+
+        fh.seek(0)
+        msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
 @contextmanager
 def single_instance(data_dir: Path, name: str = "run"):
     """Yield True if this process got the lock, False if another one holds it."""
-    import fcntl
-
     Path(data_dir).mkdir(parents=True, exist_ok=True)
-    fh = open(Path(data_dir) / f".scribe_{name}.lock", "w")
+    fh = open(Path(data_dir) / f".scribe_{name}.lock", "a+")   # "a+": never truncates a lock another run holds
     try:
         try:
-            fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            _try_lock(fh)
         except OSError:
             yield False
             return

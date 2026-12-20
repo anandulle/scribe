@@ -42,10 +42,10 @@ def build_prompt(topic: str, content: str) -> str:
         '- "summary": 4-6 sentences in plain language for a busy researcher: the problem, '
         "what was done, the main result and what it means. Do not cut it short. (string)\n"
         '- "key_findings": 2-4 short bullet points with the concrete results, keeping any '
-        "numbers (accuracy, cohort size, hazard ratios, p-values) exactly as reported "
+        "numbers (accuracy, sample or dataset size, effect sizes, error rates, p-values) exactly as reported "
         "(list of strings)\n"
-        '- "methods": one sentence on how the study was done — study type, data or cohort, '
-        'size (string; "" if not stated)\n'
+        '- "methods": one sentence on how the study was done — study or experiment type, data, '
+        'sample or system, size (string; "" if not stated)\n'
         '- "limitations": one sentence on the main limitation or caveat, only if the text '
         'gives one (string; "" otherwise)\n'
         '- "key_insight": 1-2 sentences on why this matters for someone tracking "'

@@ -128,6 +128,9 @@ def _paper(rank: int, item: dict) -> str:
         f"| {cited if cited is not None else '–'} |",
         "",
     ]
+    signals = [s for s in (item.get("field_signals") or []) if _clean(s)]
+    if signals:
+        lines += ["**Why it stands out in this field.** " + "; ".join(_clean(s) for s in signals), ""]
     if _clean(item.get("summary")):
         lines += ["**In short.** " + _clean(item.get("summary")), ""]
     findings = [f for f in (item.get("key_findings") or []) if _clean(f)]
@@ -461,6 +464,8 @@ def _html_card(rank: int, item: dict, accent: str) -> str:
         chips.append(_chip("📅 " + _h(when)))
     if item.get("citations"):
         chips.append(_chip(f"❝ cited {int(item['citations'])}×"))
+    for signal in (item.get("field_signals") or [])[:2]:      # why the field profile liked it
+        chips.append(_chip("⭐ " + _h(signal), "#fffbeb", "#92400e"))
 
     body = []
     if _clean(item.get("summary")):

@@ -18,6 +18,8 @@ auto_queries:
   count: 6
   refresh_days: 7
 
+# Any field works: OpenAlex and arXiv cover everything; PubMed / Europe PMC only answer for biomedical topics.
+# A topic's own `arxiv: categories:` narrows arXiv for that topic; leave it out to search all of arXiv.
 search_provider: ["pubmed", "europepmc", "openalex", "arxiv"]
 max_results_per_query: 10
 

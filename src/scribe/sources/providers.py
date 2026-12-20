@@ -233,6 +233,8 @@ class OpenAlexSearchProvider:
             params["mailto"] = self._mailto
 
         logger.debug("Querying OpenAlex: %r", query)
+        if os.environ.get("OPENALEX_API_KEY"):          # optional free key: its own daily budget
+            params["api_key"] = os.environ["OPENALEX_API_KEY"]
         with httpx.Client(timeout=30, follow_redirects=True) as client:
             response = client.get(self._base_url, params=params)
         response.raise_for_status()

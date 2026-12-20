@@ -25,7 +25,7 @@ from scribe.processing.llm_utils import extract_json
 logger = logging.getLogger(__name__)
 
 _SYSTEM = (
-    "You are an expert research librarian for biomedical and computational science. "
+    "You are an expert research librarian covering every scientific and scholarly field. "
     "You respond with valid JSON only."
 )
 
@@ -33,24 +33,24 @@ _SYSTEM = (
 def build_prompt(topic: str, count: int) -> str:
     return (
         f'A researcher wants to follow all new scientific papers on the broad area: "{topic}".\n\n'
-        f"Write {count} search queries for literature databases (PubMed, Europe PMC, "
-        "OpenAlex, arXiv) that together cover this area well: its main sub-areas AND "
+        f"Write {count} search queries for literature databases (OpenAlex, arXiv, PubMed, Europe PMC) that together cover this area well: its main sub-areas AND "
         "closely related or emerging directions the researcher might not think to search "
-        "for (specific methods, technologies, data types, clinical applications).\n\n"
+        "for (specific methods, technologies, data types, applications).\n\n"
         "Rules:\n"
         "- 2 to 5 words each, plain keywords (no quotes, no AND/OR, no years)\n"
         "- every query must stay inside the area on its own: include a word that ties "
-        f'it to "{topic}" (for example its disease, tissue or field), so a database '
+        f'it to "{topic}" (for example its subject, system or field), so a database '
         "search returns only papers from this area\n"
         "- each query about a clearly different sub-area; do not start every query "
         "with the same words, and do not just repeat the area name\n"
         '- "anchor": the ONE keyword every paper in this area would mention '
-        '(e.g. "cancer", "pathology")\n\n'
+        '(e.g. "qubit" for quantum computing, "inflation" for monetary policy)\n\n'
         'Return only: {"anchor": "...", "queries": ["...", "..."]}'
     )
 
 
-# Words that already tie a query to a domain, so no anchor is appended.
+# Words that already tie a query to a domain, so no anchor is appended. These two families only apply
+# when the topic itself uses such words (oncology, histopathology ...); other fields never get them.
 _SYNONYMS = {
     "cancer": ("cancer", "tumor", "tumour", "oncolog", "carcinom", "neoplas", "malignan",
                "leukemi", "lymphoma", "melanoma", "glioma", "sarcoma", "metasta"),

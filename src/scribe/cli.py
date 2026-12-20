@@ -1,11 +1,13 @@
 """
 cli.py — the `scribe` command.
 
+    scribe setup                open a simple setup page in your browser (no file editing)
     scribe init                 create configs/config.yaml and .env in this folder
     scribe run                  run every topic now (folder + email)
     scribe run --dry-run        show what would be sent; nothing saved or sent
     scribe run --scheduled      what the weekday-morning job runs (popup first)
     scribe schedule install|uninstall|status
+    scribe profile [--check]    show the best-known papers Scribe learned for each field
     scribe doctor               check config, AI model, email, schedule, data folder
     scribe test-email           send a short test email
 """
@@ -17,6 +19,7 @@ import logging
 import logging.handlers
 import os
 import sys
+from collections import Counter
 from pathlib import Path
 
 from dotenv import find_dotenv, load_dotenv
@@ -174,11 +177,112 @@ def _cmd_init(args: argparse.Namespace) -> None:
             except OSError:
                 pass
         print(f"✓ created {target}")
-    print("\nNext:\n"
+    print("\nNext (easiest: run `scribe setup` for a point-and-click page), or by hand:\n"
           "  1. configs/config.yaml : put your topics under `topics:`\n"
           "  2. .env                : your email addresses and Gmail app password\n"
           "  3. ollama pull qwen3:8b   (the free local AI model, one time)\n"
           "  4. scribe doctor  →  scribe test-email  →  scribe run")
+
+
+def _profile_llm(cfg: dict, wanted: bool):
+    """The AI client for naming landmark papers, or None (then only OpenAlex is used)."""
+    if not wanted:
+        return None
+    from scribe.processing.llm import make_llm_client
+
+    try:
+        llm_cfg = get_llm_config(cfg)
+        check_llm(llm_cfg)
+        return make_llm_client(llm_cfg)
+    except Exception as exc:  # noqa: BLE001
+        print(f"• AI model not available ({exc}); learning the field from OpenAlex citations only.")
+        return None
+
+
+def _cmd_profile(args: argparse.Namespace) -> None:
+    """Show what Scribe learned about each field; with --check, compare it with the normal search."""
+    from scribe.config import get_profile_config, get_recency_config, get_source_options
+    from scribe.sources import field_profile as fp
+    from scribe.sources.query_writer import _load as load_queries
+    from scribe.sources.search import search
+
+    config = load_config(args.config)
+    topics = expand_topics(config)
+    if args.topic:
+        topics = [t for t in topics if t.get("topic", "").lower() == args.topic.lower()]
+        if not topics:
+            sys.exit(f"ERROR: topic {args.topic!r} is not in the config.")
+    failed = False
+    for cfg in topics:
+        topic = cfg["topic"]
+        pcfg = {**get_profile_config(cfg), "my_papers": get_profile_config(cfg)["my_papers"]}
+        data_dir = Path(resolve_db_path(cfg)).parent
+        mailto = (cfg.get("openalex") or {}).get("mailto") or None
+        print(f"\n=== {topic} ===")
+        profile = fp.get_profile(topic, pcfg, _profile_llm(cfg, pcfg["use_ai_landmarks"]),
+                                 data_dir / "field_profiles.json", mailto, refresh=args.refresh)
+        if not profile or not profile.get("landmarks"):
+            print("✗ could not learn this field (is OpenAlex reachable?)")
+            failed = True
+            continue
+        lms = profile["landmarks"]
+        origins = Counter(lm["origin"] for lm in lms)
+        print(f"landmark papers: {len(lms)}  (field {origins['field']}, AI-named {origins['ai']}, yours {origins['you']})")
+        for lm in lms[: args.show]:
+            print(f"  {lm['year']}  {lm['cites']:>5} cites  {lm['title'][:78]}  [{lm['venue'][:28]}]"
+                  + ("  ← yours" if lm["origin"] == "you" else ""))
+        print("core journals:", "; ".join(v["name"] for v in profile["venues"]))
+        print("key authors:  ", "; ".join(a["name"] for a in profile["authors"]))
+        if profile.get("unresolved_seeds"):
+            print("✗ could not find your paper(s) on OpenAlex:", " | ".join(profile["unresolved_seeds"]))
+        if not args.check:
+            continue
+
+        # Test case: does the profile agree with what the normal search finds for the same days?
+        base = list(cfg.get("search_queries") or [topic])
+        queries = list(dict.fromkeys(base + (load_queries(data_dir / "auto_queries.json").get(topic) or {})
+                                     .get("queries", [])))
+        recency = get_recency_config(cfg)
+        days = args.days or int(recency.get("max_age_days") or 14)
+        try:
+            normal = search(queries, int(cfg.get("max_results_per_query", 10)), provider=get_search_providers(cfg),
+                            max_age_days=days, drop_undated=False, source_options=get_source_options(cfg))
+        except Exception as exc:  # noqa: BLE001
+            print(f"✗ the normal search failed: {exc}")
+            failed = True
+            continue
+        extra = fp.channel_candidates(profile, days, int(pcfg["channel_results"]), mailto)
+        have = {c["url"] for c in normal} | {d for d in map(fp.doi_of, normal) if d}
+        new = [e for e in extra if e["url"] not in have and fp.doi_of(e) not in have]
+        fp.annotate(normal, profile, mailto)
+        recognised = [c for c in normal if c["field_fit"] > 0]
+        normal_share, new_share = fp.on_topic_share(normal, topic), fp.on_topic_share(new, topic)
+        print(f"\ncheck over the last {days} day(s), {len(queries)} normal search(es):")
+        print(f"  normal search found        {len(normal)} papers ({100 * normal_share:.0f}% mention the topic's words)")
+        print(f"  profile recognises         {len(recognised)} of them (cite a landmark, key author or core journal)")
+        print(f"  profile adds (not found)   {len(new)} more papers ({100 * new_share:.0f}% mention the topic's words)")
+        for e in new[:3]:
+            print(f"    + {e['title'][:90]}")
+        problems = []
+        if len(lms) < 8:
+            problems.append("fewer than 8 landmark papers")
+        if len(profile["venues"]) < 3:
+            problems.append("fewer than 3 core journals")
+        if len(profile["authors"]) < 3:
+            problems.append("fewer than 3 key authors")
+        if new and new_share < 0.5:
+            problems.append("fewer than half of the extra papers mention the topic's words (too noisy)")
+        print("  " + ("✓ profile is consistent with the normal search" if not problems
+                      else "✗ " + "; ".join(problems)))
+        failed = failed or bool(problems)
+    if failed:
+        sys.exit(1)
+
+
+def _cmd_setup(args: argparse.Namespace) -> None:
+    from scribe import setup_ui
+
+    setup_ui.serve(port=args.port, open_browser=not args.no_browser)
 
 
 def _cmd_test_email(args: argparse.Namespace) -> None:
@@ -205,6 +309,9 @@ def _build_parser() -> argparse.ArgumentParser:
         p.set_defaults(func=func)
         return p
 
+    setup = command("setup", _cmd_setup, "Open the point-and-click setup page in your browser.")
+    setup.add_argument("--port", type=int, default=8765, help="local port for the page (default 8765)")
+    setup.add_argument("--no-browser", action="store_true", help="don't open the browser automatically")
     command("init", _cmd_init, "Create configs/config.yaml and .env in this folder.")
     run = command("run", _cmd_run, "Run every topic now.")
     run.add_argument("--dry-run", action="store_true", help="show the result; save and send nothing")
@@ -213,6 +320,13 @@ def _build_parser() -> argparse.ArgumentParser:
     run.add_argument("--topic", default=None, metavar="TOPIC", help="only this topic")
     command("schedule", _cmd_schedule, "Install/remove/show the weekday-morning job.").add_argument(
         "action", choices=["install", "uninstall", "status"])
+    prof = command("profile", _cmd_profile, "Show what Scribe learned about your fields (best-known papers).")
+    prof.add_argument("--topic", default=None, metavar="TOPIC", help="only this topic")
+    prof.add_argument("--refresh", action="store_true", help="relearn now instead of using the saved profile")
+    prof.add_argument("--check", action="store_true",
+                      help="also compare with the normal search for the same days (the test case)")
+    prof.add_argument("--days", type=int, default=0, help="days to look back for --check (default: recency.max_age_days)")
+    prof.add_argument("--show", type=int, default=10, help="how many landmark papers to list")
     command("doctor", _cmd_doctor, "Check that everything is set up.")
     command("test-email", _cmd_test_email, "Send a short test email.")
     return parser

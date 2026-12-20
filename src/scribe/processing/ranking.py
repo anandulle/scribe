@@ -109,10 +109,11 @@ def _rating_prompt(items: list[dict], topic: str) -> str:
         "relevance (1-10): 10 = the paper's main subject is exactly this area; "
         "7 = clearly inside the area but on a side question; 4 = touches the area "
         "(e.g. one method or one dataset in common); 1 = unrelated.",
-        "importance (1-10): 10 = rare, field-changing (large prospective or clinical "
-        "study, new method that beats the state of the art, major resource); 7 = solid, "
-        "well-validated contribution; 4 = incremental, small single-centre or "
-        "retrospective study; 2 = case report, protocol, editorial or routine review.",
+        "importance (1-10): 10 = rare, field-changing (large well-controlled study or "
+        "experiment, new method or theory that beats the state of the art, major dataset, "
+        "benchmark or resource); 7 = solid, well-validated contribution; 4 = incremental, "
+        "small-scale or single-setting study; 2 = case report, protocol, editorial or "
+        "routine review.",
         "",
         "Calibration: in a typical batch only 1 or 2 papers deserve importance 9-10, "
         "most papers are 4-7, and at most a third get relevance 9-10. Do not give the "
@@ -218,6 +219,7 @@ def pick_top(items: list[dict], top_n: int, weights: dict | None = None) -> list
             "venue": venue_score(item),
             "group": group_score(item),
             "citations": c,
+            "field": float(item.get("field_fit") or 0.0),     # only counts when weights has "field"
         }
         item["rank_score"] = round(sum(w[k] * parts.get(k, 0.0) for k in w) / total, 4)
     ranked = sorted(items, key=lambda i: i["rank_score"], reverse=True)

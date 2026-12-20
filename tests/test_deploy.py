@@ -390,8 +390,8 @@ def test_cache_builder_records_every_model_file_and_size(tmp_path, monkeypatch):
         Path(local_dir, ".cache", "x.lock").write_text("")
         Path(local_dir, "model-00001.safetensors").write_bytes(b"w" * 50)
         Path(local_dir, "config.json").write_text("{}")
-    import types
     import sys
+    import types
     monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(snapshot_download=fake_download))
 
     class Resp:
@@ -536,8 +536,8 @@ def test_digest_is_saved_first_emailed_only_as_a_fallback_and_history_saved_last
     assert "inputs.smoke_test != true" in STEPS[state]["if"] and "inputs.resend_last != true" in STEPS[state]["if"]
 
 
-def test_nothing_generated_is_kept_or_listed_in_the_public_repository():
-    assert WORKFLOW["permissions"]["contents"] == "read"               # no state branch here any more
+def test_the_workflow_never_commits_or_lists_generated_files_itself():
+    assert WORKFLOW["permissions"]["contents"] == "write"              # only for the `scribe-state` history branch
     text = (DEPLOY.parent / ".github" / "workflows" / "daily-digest.yml").read_text(encoding="utf-8")
     assert "git push" not in text and "ls -R" not in text and "ls -la" not in text and "tail -n" not in text
     for line in text.splitlines():                                     # Kaggle's CLI lists file names unless -q
@@ -622,3 +622,75 @@ def test_a_broken_topics_secret_never_prints_its_text(capsys):
     with pytest.raises(SystemExit) as err:
         prepare_config.build('topics:\n  - topic: "unclosed SECRET-TOPIC\n', smoke=False)
     assert "SECRET-TOPIC" not in str(err.value) and "line" in str(err.value)
+
+
+# ---- same-repository mode: the history lives on the `scribe-state` branch, the digest is only emailed ----------
+
+def _same_repo(tmp_path, monkeypatch):
+    bare = _bare(tmp_path)
+    monkeypatch.setattr(save_result, "SAME_REPO", False)               # main() switches it on; undone after the test
+    monkeypatch.setattr(save_result, "results_url", lambda: str(bare))
+    monkeypatch.setenv("GITHUB_TOKEN", "t0ken")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "ann/scribe")
+    for name in ("RESULTS_DEPLOY_KEY", "RESULTS_REPO", "GITHUB_OUTPUT", "SMOKE"):
+        monkeypatch.delenv(name, raising=False)
+    return bare
+
+
+def _ls_branch(bare, branch, path=""):
+    import subprocess
+    r = subprocess.run(["git", "--git-dir", str(bare), "ls-tree", "-r", "--name-only", branch, *([path] if path else [])],
+                       capture_output=True, text=True)
+    return r.stdout.split() if r.returncode == 0 else None
+
+
+def test_same_repo_history_round_trips_on_its_own_branch(tmp_path, monkeypatch, capsys):
+    bare = _same_repo(tmp_path, monkeypatch)
+    out = tmp_path / "out"
+    (out / "data").mkdir(parents=True)
+    (out / "data" / "scribe_topic.db").write_text("db")
+    (out / "data" / "scribe.log").write_text("log")
+    assert _ls_branch(bare, "scribe-state") is None
+    assert save_result.main(["--load-state", str(tmp_path / "s0")]) == 0       # no branch yet: an empty start
+    assert not list((tmp_path / "s0" / "data").iterdir()) and "fresh start" in capsys.readouterr().out
+    assert save_result.main(["--save-state", str(out)]) == 0
+    assert _ls_branch(bare, "scribe-state") == ["data/scribe_topic.db"]        # the branch holds only history, no logs
+    assert _ls_branch(bare, "main") == ["README.md"]                           # the main branch is never touched
+    assert save_result.main(["--load-state", str(tmp_path / "s1")]) == 0
+    assert (tmp_path / "s1" / "data" / "scribe_topic.db").read_text() == "db"
+    out2 = tmp_path / "out2"                                                   # a later run replaces the files
+    (out2 / "data").mkdir(parents=True)
+    (out2 / "data" / "scribe_other.db").write_text("db2")
+    assert save_result.main(["--save-state", str(out2)]) == 0
+    assert _ls_branch(bare, "scribe-state") == ["data/scribe_other.db"]
+    assert "t0ken" not in capsys.readouterr().out
+
+
+def test_same_repo_digest_is_emailed_not_stored(tmp_path, monkeypatch):
+    bare = _same_repo(tmp_path, monkeypatch)
+    output = tmp_path / "gh_output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    out = _sent_out(tmp_path)
+    assert save_result.main([str(out)]) == 0
+    assert output.read_text().split() == ["saved=false"]                       # the email step runs
+    assert _ls_branch(bare, "scribe-state") is None and _ls_branch(bare, "main") == ["README.md"]
+    (out / "email.json").unlink()                                              # no new papers: nothing to email
+    assert save_result.main([str(out)]) == 0 and output.read_text().split()[-1] == "saved=true"
+
+
+def test_same_repo_still_fails_loudly_on_a_failed_kaggle_run(tmp_path, monkeypatch):
+    _same_repo(tmp_path, monkeypatch)
+    out = _sent_out(tmp_path)
+    (out / "result.json").write_text(json.dumps({"status": "failed", "exit_code": 1}))
+    assert save_result.main([str(out)]) == 1
+
+
+def test_a_deploy_key_keeps_the_private_results_repository_behaviour(tmp_path, monkeypatch):
+    monkeypatch.setattr(save_result, "SAME_REPO", False)
+    monkeypatch.setenv("RESULTS_DEPLOY_KEY", "KEY")
+    monkeypatch.setenv("GITHUB_TOKEN", "t0ken")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "ann/scribe")
+    used = []
+    monkeypatch.setattr(save_result, "load_state", lambda dest, key: used.append((key, save_result.SAME_REPO)) or 0)
+    assert save_result.main(["--load-state", str(tmp_path / "s")]) == 0
+    assert used == [("KEY", False)]                                            # the key wins; same-repo mode stays off
