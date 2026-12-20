@@ -294,4 +294,7 @@ def test_kaggle_login_is_checked_before_any_upload():
     assert login < names.index("Upload config + state + job to the private Kaggle dataset")
     script = steps[login]["run"]
     assert "KGAT_" in script and "KAGGLE_API_TOKEN" in script
-    assert "kaggle datasets list --mine" in script
+    # `datasets list --mine` exits 0 even with wrong credentials (anonymous fallback), so it must
+    # not be the check; `kernels list --mine` returns 401 on a bad login.
+    assert "kaggle kernels list --mine" in script
+    assert "kaggle datasets list" not in script

@@ -60,8 +60,13 @@ jobs:
             echo "KAGGLE_USERNAME or KAGGLE_KEY secret is empty"; exit 1
           fi
           if [ "${KAGGLE_KEY#KGAT_}" != "$KAGGLE_KEY" ]; then export KAGGLE_API_TOKEN="$KAGGLE_KEY"; fi
-          kaggle datasets list --mine --page-size 1 >/dev/null \
-            || { echo "Kaggle rejected the login. Check the KAGGLE_USERNAME and KAGGLE_KEY values saved in GitHub."; exit 1; }
+          # `datasets list --mine` succeeds even with WRONG credentials (it falls back to anonymous),
+          # so it proves nothing. `kernels list --mine` needs a real login, and we use kernels later.
+          if ! out=$(kaggle kernels list --mine --page-size 1 2>&1) || echo "$out" | grep -q "Authentication required"; then
+            echo "Kaggle rejected the login (HTTP 401). The KAGGLE_USERNAME / KAGGLE_KEY values saved in GitHub"
+            echo "are wrong or the key was revoked. Make a new token at kaggle.com/settings (API) and save it again."
+            exit 1
+          fi
           echo "Kaggle login works"
 
       - name: Load saved state (papers already seen)
