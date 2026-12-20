@@ -1,15 +1,21 @@
 SETUP — daily digest with GitHub Actions + Kaggle (no laptop needed)
 
 How it works
-  GitHub Actions (weekday cron) -> private Kaggle dataset "scribe-state" (config + seen papers)
-  -> Kaggle GPU notebook "scribe-run" (Ollama + qwen3:30b + the normal `scribe run`;
-     the finished email is CAPTURED, not sent, by deploy/run_capture.py)
+  GitHub Actions (weekday cron) -> private Kaggle dataset "scribe-state"
+        (your config + the seen-papers database + a one-run job file)
+  -> Kaggle notebook "scribe-run" on GPU T4 x2: vLLM serves Qwen3-30B-A3B (GPTQ-Int4), then the
+     normal `scribe run` talks to it; the finished email is CAPTURED, not sent
+     (deploy/run_capture.py). The notebook ends its own session, so no GPU time is idle.
   -> GitHub Actions sends that exact email (Gmail) and only then saves the seen-papers
      database on the `state` branch (so a failed send loses nothing).
+  The model recipe (vLLM version, model, flags) is the one EnGuru-lite already ran on Kaggle.
+  Expect about 15-25 minutes per run, mostly installing vLLM and loading the model: roughly
+  0.3 of Kaggle's 30 free GPU-hours a week, so about 1.5 hours a week for five weekdays.
 
 One-time steps (you do these; credentials are never entered by anyone but you)
 
 1. Kaggle account: kaggle.com -> verify your phone number (needed for GPU + internet).
+   You can reuse the account you already use for EnGuru-lite.
 2. Kaggle API token: Settings -> API -> "Create New Token". It gives a username and key.
 3. Gmail app password: myaccount.google.com/apppasswords (2-step verification must be on).
 4. GitHub repo -> Settings -> Secrets and variables -> Actions -> Secrets -> New secret.
@@ -19,29 +25,29 @@ One-time steps (you do these; credentials are never entered by anyone but you)
      SMTP_PASSWORD      the Gmail app password
      SCRIBE_EMAIL_FROM  the Gmail address that sends the digest
      SCRIBE_EMAIL_TO    where the digest goes
-     SCRIBE_CONFIG      the whole text of your edited deploy/config.kaggle.example.yaml
+     SCRIBE_CONFIG      the whole text of your own configs/config.yaml (your topics and
+                        settings; deploy/config.kaggle.example.yaml is a starting point)
 5. Same page -> Variables -> New variable:  ENABLE_DIGEST = true
    (Until this is set the workflow does nothing, so the schedule cannot fail early.)
 6. FIRST RUN = SMOKE TEST. Actions tab -> "daily-digest" -> Run workflow, leave
-   "smoke_test" ticked. It uses 1 topic and a tiny model (qwen3:0.6b), is capped at 30 min
-   of Kaggle time, and does not save state. You should get a (short) digest email.
-   Read the log: it must show the GPUs Kaggle gave you (nvidia-smi), "Ollama" starting, and
+   "smoke_test" ticked. Same model and GPUs, but 1 topic and 1 summarized paper, a 60-minute
+   cap on Kaggle time, and the seen-papers database is NOT saved. You should get a short
+   digest email. Read the log: it must show "GPUs: ... T4 ... T4", "Model ready", and
    "Sent: <subject>".
-7. Only then run it again with smoke_test UNticked: the real run with qwen3:30b
-   (capped at 2 hours of Kaggle time; the ~19 GB model download happens on Kaggle).
+7. Only then run it again with smoke_test UNticked: the real run (capped at 2 hours).
 8. When that emails you correctly, the weekday schedule takes over by itself.
    The cron time in .github/workflows/daily-digest.yml is UTC: change it to your morning.
 
-GPU
-  The workflow asks for KAGGLE_ACCELERATOR=NvidiaTeslaT4. Kaggle's own CLI help describes
-  that value as "GPU T4 x2" (2 x 16 GB), which is what a 19 GB model needs.
-  Watch the weekly GPU quota on your Kaggle profile after the first full run.
+Seen-papers history
+  Your laptop's data/ folder holds the papers Scribe has already shown you. To avoid repeats of
+  old papers on day one, copy the files from data/ (scribe_*.db and auto_queries.json, NOT the
+  .log files) into a `state` branch under data/. Skip this and the first digest simply starts
+  fresh.
 
-Not verified until you run step 6
-  - Ollama's installer on Kaggle (no systemd), disk space and RAM on the Kaggle machine.
-  - Whether qwen3:30b fits and is fast enough on T4 x2.
-  - If the 30B model is too slow or fails, set llm.model to "qwen3:14b" or "qwen3:8b"
-    in your SCRIBE_CONFIG secret.
+If something fails
+  - The workflow log shows the tail of the model server's log (vllm.log.txt).
+  - A stale dataset version is detected by a per-run token: the log says so; run it again.
+  - If the 30B model cannot start, the worker tries Qwen3-32B-AWQ, then Qwen3-14B-AWQ.
 
 Privacy
   - Your config (topics) lives only in the GitHub secret and the PRIVATE Kaggle dataset.

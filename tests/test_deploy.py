@@ -1,4 +1,4 @@
-"""Tests for the cloud run (deploy/): config prep, email capture, and the GitHub-side sender."""
+"""Tests for the cloud run (deploy/): config prep, Kaggle worker, email capture, and the GitHub-side sender."""
 
 import importlib.util
 import json
@@ -24,6 +24,7 @@ def _load(name: str):
 prepare_config = _load("prepare_config")
 run_capture = _load("run_capture")
 send_digest = _load("send_digest")
+kaggle_run = _load("kaggle_run")
 
 EXAMPLE = (DEPLOY / "config.kaggle.example.yaml").read_text(encoding="utf-8")
 
@@ -34,18 +35,16 @@ ITEM = {"title": "A new method for X", "summary": "It does things.", "key_insigh
 
 # ---- prepare_config ------------------------------------------------------------------
 
-def test_prepare_config_forces_kaggle_safe_settings():
+def test_prepare_config_forces_markdown_delivery():
     raw = EXAMPLE + "\nemail_config: {recipient: me@example.com}\n"
     cfg = prepare_config.build(raw.replace('delivery_method: ["markdown"]',
                                            'delivery_method: ["email"]'), smoke=False)
     assert cfg["delivery_method"] == ["markdown"]          # Kaggle must never send email
-    assert cfg["llm"]["provider"] == "ollama" and cfg["llm"]["model"] == "qwen3:30b"
     assert len(cfg["topics"]) == 3
 
 
 def test_prepare_config_smoke_test_is_small():
     cfg = prepare_config.build(EXAMPLE, smoke=True)
-    assert cfg["llm"]["model"] == "qwen3:0.6b"
     assert len(cfg["topics"]) == 1 and cfg["ranking"]["top_n"] == 1
 
 
@@ -126,48 +125,126 @@ def test_send_digest_smtp_error_fails_so_state_is_not_saved(tmp_path, monkeypatc
     assert send_digest.main(_out(tmp_path)) == 1
 
 
-# ---- kaggle_run: the file hand-off that does not need Kaggle -------------------------
-
-kaggle_run = _load("kaggle_run")
-
+# ---- kaggle_run: everything except the GPU -------------------------------------------
 
 def _point_kaggle_dirs(monkeypatch, tmp_path):
-    monkeypatch.setattr(kaggle_run, "RUN", tmp_path / "run")
-    monkeypatch.setattr(kaggle_run, "OUT", tmp_path / "out")
-    (tmp_path / "out").mkdir()
+    for name, sub in (("INPUT", "input"), ("WORK", "work"), ("RUN", "run")):
+        monkeypatch.setattr(kaggle_run, name, tmp_path / sub)
+        (tmp_path / sub).mkdir(exist_ok=True)
+    monkeypatch.setattr(kaggle_run, "VLLM_LOG", tmp_path / "vllm.log")
+
+
+def _dataset(tmp_path, token="tok1", name="scribe-state"):
+    ds = tmp_path / "input" / name
+    ds.mkdir(parents=True)
+    (ds / "job.json").write_text(json.dumps({"token": token, "vllm_version": "0.35.0", "max_minutes": 60}))
+    (ds / "config.yaml").write_text(yaml.safe_dump({"topics": [{"topic": "t"}],
+                                                    "llm": {"think": False, "context_chars": 5000}}))
+    (ds / "scribe_x.db").write_text("db")
+    (ds / "auto_queries.json").write_text("{}")
+    (ds / "dataset-metadata.json").write_text("{}")
+    return ds
+
+
+def test_job_with_the_wrong_token_is_rejected(tmp_path, monkeypatch):
+    """Kaggle can hand the notebook an older dataset version: that must not silently run."""
+    _point_kaggle_dirs(monkeypatch, tmp_path)
+    _dataset(tmp_path, token="old-run")
+    monkeypatch.setattr(kaggle_run, "TOKEN", "this-run")
+    assert kaggle_run.find_job() is None
+    _dataset(tmp_path, token="this-run", name="newer")
+    job_dir, job = kaggle_run.find_job()
+    assert job["token"] == "this-run" and job_dir.name == "newer"
 
 
 def test_dataset_files_land_where_scribe_expects(tmp_path, monkeypatch):
     _point_kaggle_dirs(monkeypatch, tmp_path)
-    ds = tmp_path / "ds"
-    ds.mkdir()
-    for name in ("config.yaml", "scribe_x.db", "auto_queries.json", "dataset-metadata.json"):
-        (ds / name).write_text(name)
-    kaggle_run.prepare_inputs(ds / "config.yaml")
+    kaggle_run.prepare_inputs(_dataset(tmp_path))
     run = tmp_path / "run"
-    assert (run / "configs" / "config.yaml").read_text() == "config.yaml"
+    assert (run / "configs" / "config.yaml").exists()
     assert sorted(p.name for p in (run / "data").iterdir()) == ["auto_queries.json", "scribe_x.db"]
 
 
 def test_outputs_keep_state_and_digests_but_not_logs(tmp_path, monkeypatch):
     _point_kaggle_dirs(monkeypatch, tmp_path)
     run = tmp_path / "run"
-    (run / "data").mkdir(parents=True)
+    (run / "data").mkdir(parents=True, exist_ok=True)
     (run / "digests" / "2026" / "12").mkdir(parents=True)
     (run / "data" / "scribe_x.db").write_text("db")
     (run / "data" / "scribe.log").write_text("log")
     (run / "digests" / "2026" / "12" / "d.zip").write_text("zip")
     kaggle_run.collect_outputs()
-    out = tmp_path / "out"
-    assert (out / "data" / "scribe_x.db").exists() and not (out / "data" / "scribe.log").exists()
-    assert (out / "digests" / "2026" / "12" / "d.zip").exists()
+    work = tmp_path / "work"
+    assert (work / "data" / "scribe_x.db").exists() and not (work / "data" / "scribe.log").exists()
+    assert (work / "digests" / "2026" / "12" / "d.zip").exists()
 
 
-def test_finish_always_leaves_a_result_for_the_sender(tmp_path, monkeypatch):
+def test_scribe_is_pointed_at_the_vllm_server_with_thinking_off(tmp_path, monkeypatch):
     _point_kaggle_dirs(monkeypatch, tmp_path)
-    kaggle_run.finish("failed", 3, "m")
-    assert json.loads((tmp_path / "out" / "result.json").read_text()) == {
-        "status": "failed", "exit_code": 3, "model": "m"}
+    kaggle_run.prepare_inputs(_dataset(tmp_path))
+    kaggle_run.runtime_config({"name": "Qwen/Qwen3-30B-A3B-GPTQ-Int4"}, "http://127.0.0.1:8000/v1")
+    cfg = yaml.safe_load((tmp_path / "run" / "configs" / "config.yaml").read_text())
+    assert cfg["delivery_method"] == ["markdown"]
+    assert cfg["llm"]["provider"] == "openai" and cfg["llm"]["model"] == "Qwen/Qwen3-30B-A3B-GPTQ-Int4"
+    assert cfg["llm"]["extra_body"] == {"chat_template_kwargs": {"enable_thinking": False}}
+    assert cfg["llm"]["api_key_env"] == "SCRIBE_LLM_KEY" and cfg["llm"]["context_chars"] == 5000
+    assert "think" not in cfg["llm"]                        # an Ollama-only setting
+
+
+def test_vllm_command_uses_both_t4s_without_bfloat16():
+    t4 = {"name": "Tesla T4", "mib": 15360, "cc": 7.5}
+    cmd = kaggle_run.vllm_command(kaggle_run.DEFAULT_MODELS[0], [t4, t4])
+    assert cmd[cmd.index("--tensor-parallel-size") + 1] == "2"
+    assert cmd[cmd.index("--dtype") + 1] == "half"
+    assert cmd[cmd.index("--model") + 1] == "Qwen/Qwen3-30B-A3B-GPTQ-Int4"
+    assert "127.0.0.1" in cmd                               # the server is never exposed
+    ampere = {"name": "A100", "mib": 40960, "cc": 8.0}
+    assert "--dtype" not in kaggle_run.vllm_command(kaggle_run.DEFAULT_MODELS[0], [ampere])
+
+
+def test_main_rehearsal_leaves_everything_the_sender_needs(tmp_path, monkeypatch):
+    """The whole worker with no GPU: job found, state staged, Scribe run, outputs collected."""
+    _point_kaggle_dirs(monkeypatch, tmp_path)
+    _dataset(tmp_path)
+    monkeypatch.setattr(kaggle_run, "TOKEN", "tok1")
+    monkeypatch.setattr(kaggle_run, "DRY_RUN_SERVER", "http://127.0.0.1:9/v1")
+
+    def fake_scribe(limit):                                 # what run_capture.py does in the real run
+        (tmp_path / "run" / "data" / "scribe_x.db").write_text("db-updated")
+        (tmp_path / "work" / "email.json").write_text(json.dumps({"subject": "s", "text": "t"}))
+        return 0
+    monkeypatch.setattr(kaggle_run, "run_scribe", fake_scribe)
+    kaggle_run.main()
+    work = tmp_path / "work"
+    assert json.loads((work / "result.json").read_text())["status"] == "ok"
+    assert (work / "data" / "scribe_x.db").read_text() == "db-updated"
+    assert (work / "email.json").exists()
+
+
+def test_main_without_a_matching_job_fails_loudly(tmp_path, monkeypatch):
+    _point_kaggle_dirs(monkeypatch, tmp_path)
+    _dataset(tmp_path, token="stale")
+    monkeypatch.setattr(kaggle_run, "TOKEN", "fresh")
+    kaggle_run.main()
+    result = json.loads((tmp_path / "work" / "result.json").read_text())
+    assert result["status"] == "failed" and "older dataset version" in result["error"]
+
+
+def test_a_failed_scribe_run_is_reported_failed(tmp_path, monkeypatch):
+    _point_kaggle_dirs(monkeypatch, tmp_path)
+    _dataset(tmp_path)
+    monkeypatch.setattr(kaggle_run, "TOKEN", "tok1")
+    monkeypatch.setattr(kaggle_run, "DRY_RUN_SERVER", "http://127.0.0.1:9/v1")
+    monkeypatch.setattr(kaggle_run, "run_scribe", lambda limit: 1)
+    kaggle_run.main()
+    assert json.loads((tmp_path / "work" / "result.json").read_text())["status"] == "failed"
+
+
+def test_the_token_placeholder_is_replaced_exactly_once():
+    """The workflow swaps the first `TOKEN = "__TOKEN__"` only; a second swap would accept any job."""
+    src = (DEPLOY / "kaggle_run.py").read_text(encoding="utf-8")
+    assert src.count('TOKEN = "__TOKEN__"') == 1
+    assert 'TOKEN == "__TOKEN__"' in src                    # the dry-run check keeps the sentinel
 
 
 # ---- the workflow itself: guards that protect your secrets and your data ---------------
@@ -194,3 +271,10 @@ def test_workflow_sends_email_before_saving_state():
 def test_workflow_never_pastes_a_secret_into_a_shell_command():
     for step in STEPS:
         assert "secrets." not in step.get("run", ""), step.get("name")
+
+
+def test_workflow_waits_for_a_new_dataset_version_and_caps_the_gpu_time():
+    upload = STEPS[_step("Upload config")]["run"]
+    assert "current_version_number" in upload and '"$now" -gt "$before"' in upload
+    run = STEPS[_step("Run Scribe on Kaggle")]["run"]
+    assert '-t "$LIMIT"' in run and "--accelerator" in run

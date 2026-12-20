@@ -1,8 +1,8 @@
 name: daily-digest
 
 # GitHub Actions is only the scheduler + the courier:
-#   1. upload config + "already seen" database to a PRIVATE Kaggle dataset
-#   2. run deploy/kaggle_run.py on a Kaggle GPU (Ollama + qwen3:30b + the normal `scribe run`)
+#   1. upload config + "already seen" database + a job file to a PRIVATE Kaggle dataset
+#   2. run deploy/kaggle_run.py on a Kaggle GPU (vLLM + Qwen3-30B-A3B on T4 x2, then the normal `scribe run`)
 #   3. download the result and send the email from here (Gmail password stays in GitHub)
 #   4. only after the email went out, save the updated database on the `state` branch
 on:
@@ -11,7 +11,7 @@ on:
   workflow_dispatch:            # lets you run it by hand from the Actions tab
     inputs:
       smoke_test:
-        description: "Cheap test: 1 topic, tiny model (qwen3:0.6b), state NOT saved"
+        description: "Cheap test: 1 topic, 1 summarized paper, state NOT saved (same model, same GPUs)"
         type: boolean
         default: true
 
@@ -34,6 +34,7 @@ jobs:
       KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
       SCRIBE_CONFIG: ${{ secrets.SCRIBE_CONFIG }}
       KAGGLE_ACCELERATOR: NvidiaTeslaT4     # Kaggle's own help: "NvidiaTeslaT4 for GPU T4 x2"
+      VLLM_VERSION: "0.35.0"                # the version EnGuru-lite's Kaggle runs used
     steps:
       - uses: actions/checkout@v4
 
@@ -55,52 +56,73 @@ jobs:
           fi
           ls -la state/data 2>/dev/null || echo "no saved state yet (first run)"
 
-      - name: Upload config + state to the private Kaggle dataset
+      - name: Upload config + state + job to the private Kaggle dataset
         env:
           SMOKE: ${{ inputs.smoke_test }}
         run: |
           ID="$KAGGLE_USERNAME/scribe-state"
+          if [ "$SMOKE" = "true" ]; then MAXMIN=55; else MAXMIN=110; fi
+          TOKEN=$(python -c "import uuid; print(uuid.uuid4().hex[:12])")
+          echo "TOKEN=$TOKEN" >> "$GITHUB_ENV"
           mkdir -p ds
           find state/data -maxdepth 1 -type f ! -name '*.log' -exec cp {} ds/ \; 2>/dev/null || true
           python deploy/prepare_config.py          # writes ds/config.yaml from the secret
-          python - <<'PY'
+          python - <<PY
           import json, os
           u = os.environ["KAGGLE_USERNAME"]
           json.dump({"title": "scribe-state", "id": f"{u}/scribe-state",
                      "licenses": [{"name": "CC0-1.0"}]}, open("ds/dataset-metadata.json", "w"))
+          json.dump({"token": "$TOKEN", "sha": os.environ["GITHUB_SHA"],
+                     "vllm_version": os.environ["VLLM_VERSION"], "max_minutes": $MAXMIN},
+                    open("ds/job.json", "w"))
           PY
-          if kaggle datasets status "$ID" >/dev/null 2>&1; then
-            kaggle datasets version -p ds -t -m "state $(date -u +%F)"
+          # Version number before the upload (0 = the dataset does not exist yet).
+          before=$(kaggle datasets status "$ID" --format 'json(current_version_number)' 2>/dev/null \
+                   | python -c "import json,sys; print(json.load(sys.stdin).get('current_version_number') or 0)" \
+                   2>/dev/null || echo 0)
+          echo "dataset version before: $before"
+          if [ "$before" -gt 0 ]; then
+            kaggle datasets version -p ds -t -d -m "job $TOKEN"
           else
             kaggle datasets create -p ds -t       # private by default; -t = no CSV conversion
           fi
-          for i in $(seq 1 30); do
-            s=$(kaggle datasets status "$ID" 2>&1 || true); echo "dataset: $s"
-            echo "$s" | grep -qi ready && break; sleep 10
+          # The notebook must get THIS version, not the previous one: wait for the number to go up.
+          for i in $(seq 1 90); do
+            now=$(kaggle datasets status "$ID" --format 'json(status,current_version_number)' 2>/dev/null \
+                  | python -c "import json,sys; d=json.load(sys.stdin); print(d.get('current_version_number') or 0 if str(d.get('status','')).lower()=='ready' else 0)" \
+                  2>/dev/null || echo 0)
+            echo "dataset version now: $now"
+            [ "$now" -gt "$before" ] && break
+            sleep 10
           done
+          [ "$now" -gt "$before" ] || { echo "Kaggle did not publish the new dataset version"; exit 1; }
 
       - name: Run Scribe on Kaggle (GPU)
         env:
           SMOKE: ${{ inputs.smoke_test }}
         run: |
           # Hard cap on Kaggle run time protects your weekly GPU quota.
-          if [ "$SMOKE" = "true" ]; then LIMIT=1800; else LIMIT=7200; fi
+          if [ "$SMOKE" = "true" ]; then LIMIT=3600; else LIMIT=7200; fi
           mkdir -p kdir
-          cp deploy/kaggle_run.py kdir/
           python - <<'PY'
           import json, os
-          u = os.environ["KAGGLE_USERNAME"]
+          u, tok = os.environ["KAGGLE_USERNAME"], os.environ["TOKEN"]
+          src = open("deploy/kaggle_run.py", encoding="utf-8").read()
+          assert src.count('TOKEN = "__TOKEN__"') == 1
+          open("kdir/kaggle_run.py", "w", encoding="utf-8").write(
+              src.replace('TOKEN = "__TOKEN__"', f'TOKEN = "{tok}"', 1))
           json.dump({"id": f"{u}/scribe-run", "title": "scribe-run",
                      "code_file": "kaggle_run.py", "language": "python",
                      "kernel_type": "script", "is_private": "true",
                      "enable_gpu": "true", "enable_internet": "true",
+                     "machine_shape": os.environ["KAGGLE_ACCELERATOR"],
                      "dataset_sources": [f"{u}/scribe-state"],
                      "competition_sources": [], "kernel_sources": []},
                     open("kdir/kernel-metadata.json", "w"))
           PY
           kaggle kernels push -p kdir -t "$LIMIT" --accelerator "$KAGGLE_ACCELERATOR"
           sleep 60
-          for i in $(seq 1 120); do                # up to ~2 hours
+          for i in $(seq 1 130); do                # up to ~2 hours
             s=$(kaggle kernels status "$KAGGLE_USERNAME/scribe-run" 2>&1 || true); echo "$s"
             if echo "$s" | grep -qiE 'COMPLETE|ERROR|CANCEL'; then break; fi
             sleep 60
@@ -108,6 +130,7 @@ jobs:
           mkdir -p out
           kaggle kernels output "$KAGGLE_USERNAME/scribe-run" -p out -o
           ls -R out | head -50
+          [ -f out/vllm.log.txt ] && tail -n 20 out/vllm.log.txt || true
 
       - name: Email the digest
         env:

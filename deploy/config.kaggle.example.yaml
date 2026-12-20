@@ -37,16 +37,12 @@ digest:
   folder: "digests"
   attach: true
 
+# The model server is set up on Kaggle itself (vLLM serving Qwen3-30B-A3B-GPTQ-Int4 on both T4s,
+# with thinking off), so provider/model/base_url are filled in there. Only these matter here:
 llm:
-  provider: "ollama"
-  model: "qwen3:30b"          # Qwen3-30B-A3B (mixture of experts, ~19 GB at 4-bit)
-  think: false
-  keep_alive: "10m"
-  unload_after_run: true
   timeout_seconds: 600
   max_output_tokens: 1500
   context_chars: 12000
-  num_ctx: 8192
 
 db_path: "data/scribe.db"
 dedup_similarity_threshold: 0.85
