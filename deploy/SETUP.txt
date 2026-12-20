@@ -43,6 +43,16 @@ One-time steps (you do these; credentials are never entered by anyone but you)
    Note: GitHub switches off scheduled workflows in a public repo after 60 days with no
    repository activity; if the digest ever stops, open the Actions tab and re-enable it.
 
+Faster runs: save the downloads on Kaggle (optional, one time)
+  Every run otherwise downloads the model (~17 GB) and installs vLLM from the internet.
+  Actions tab -> "build-cache" -> Run workflow. Two CPU-only Kaggle notebooks (no GPU quota)
+  save the model files and the vLLM wheels as their outputs ("scribe-cache-model",
+  "scribe-cache-wheels"). From then on the daily run attaches them; its log says
+  "attached caches: ..." and "Starting vLLM ... (from the saved copy)".
+  If a cache is missing, incomplete, or for another model or vLLM version, the run just
+  downloads as before, so the digest never depends on it. Run build-cache again after you
+  change the model or VLLM_VERSION.
+
 Seen-papers history
   Your laptop's data/ folder holds the papers Scribe has already shown you. To avoid repeats of
   old papers on day one, copy the files from data/ (scribe_*.db and auto_queries.json, NOT the

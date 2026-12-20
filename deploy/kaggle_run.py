@@ -136,8 +136,47 @@ def list_gpus() -> list[dict]:
     return gpus
 
 
-def vllm_command(model: dict, gpus: list[dict]) -> list[str]:
-    cmd = [sys.executable, "-m", "vllm.entrypoints.openai.api_server", "--model", model["name"],
+# ---- the saved downloads (built once by kaggle_cache.py, attached as notebook outputs) -------------
+
+def find_cache(kind: str) -> tuple[Path, dict] | None:
+    """An attached cache of this kind (model files or wheels), from its scribe-cache.json, or None."""
+    for f in sorted(INPUT.rglob("scribe-cache.json")):
+        try:
+            marker = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if marker.get("kind") == kind:
+            return f.parent, marker
+    return None
+
+
+def complete(folder: Path, files: dict) -> bool:
+    """Every file the cache recorded is there with the same size (a cut-off save must not be used)."""
+    if not files:
+        return False
+    for name, size in files.items():
+        path = folder / name
+        if not path.is_file() or path.stat().st_size != size:
+            return False
+    return True
+
+
+def local_model(model: dict) -> str | None:
+    """Folder of the attached model files when they are exactly this model, else None (download)."""
+    found = find_cache("model")
+    if not found:
+        return None
+    folder, marker = found
+    if marker.get("name") != model["name"]:
+        return None
+    if not complete(folder / "model", marker.get("files", {})):
+        log(f"Saved copy of {model['name']} is incomplete: downloading it instead")
+        return None
+    return str(folder / "model")
+
+
+def vllm_command(model: dict, gpus: list[dict], path: str | None = None) -> list[str]:
+    cmd = [sys.executable, "-m", "vllm.entrypoints.openai.api_server", "--model", path or model["name"],
            "--served-model-name", model["name"], "--max-model-len", str(model["max_model_len"]),
            "--gpu-memory-utilization", "0.90", "--host", "127.0.0.1", "--port", "8000",
            "--tensor-parallel-size", str(len(gpus)),
@@ -177,8 +216,10 @@ def stop_server(server) -> None:
 
 
 def start_server(model: dict, gpus: list[dict]):
-    log(f"Starting vLLM with {model['name']} on {len(gpus)} GPU(s) (downloads the weights)")
-    server = subprocess.Popen(vllm_command(model, gpus), stdout=VLLM_LOG.open("w"),
+    path = local_model(model)
+    where = "from the saved copy" if path else "downloads the weights"
+    log(f"Starting vLLM with {model['name']} on {len(gpus)} GPU(s) ({where})")
+    server = subprocess.Popen(vllm_command(model, gpus, path), stdout=VLLM_LOG.open("w"),
                               stderr=subprocess.STDOUT, start_new_session=True)
     deadline = time.monotonic() + 40 * 60
     while time.monotonic() < deadline:
@@ -236,6 +277,19 @@ def install(job: dict) -> None:
         subprocess.run(["git", "clone", REPO, str(SRC)], check=True)
     if job.get("sha"):
         subprocess.run(["git", "-C", str(SRC), "checkout", "-q", job["sha"]], check=True)
+    found = find_cache("wheels")
+    if found and found[1].get("vllm_version") == job["vllm_version"]:
+        import tomllib                       # today's requirements: a wheel missing -> download instead
+        deps = tomllib.loads((SRC / "pyproject.toml").read_text(encoding="utf-8"))["project"]["dependencies"]
+        log(f"Installing vLLM {job['vllm_version']} and Scribe from the saved wheels")
+        offline = subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--no-index",
+                                  "--find-links", str(found[0] / "wheels"),
+                                  f"vllm=={job['vllm_version']}", *deps])
+        if offline.returncode == 0:
+            subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--no-deps", "-e", str(SRC)],
+                           check=True)
+            return
+        log("The saved wheels did not install here: downloading instead")
     log(f"Installing vLLM {job['vllm_version']} and Scribe (a few minutes)")
     subprocess.run([sys.executable, "-m", "pip", "install", "-q", f"vllm=={job['vllm_version']}",
                     "-e", str(SRC)], check=True)
@@ -264,6 +318,7 @@ def main() -> None:
                 raise RuntimeError(f"Kaggle gave this session {got}: too small. It needs 'GPU T4 x2'.")
             log("GPUs: " + "; ".join(f"{g['name']} {g['mib']} MiB" for g in gpus))
             install(job)
+            log("Installed")
             server, model = serve_best(models, gpus)
             base_url = API
         runtime_config(model, base_url)

@@ -126,6 +126,16 @@ jobs:
           # Hard cap on Kaggle run time protects your weekly GPU quota.
           if [ "$SMOKE" = "true" ]; then LIMIT=3600; else LIMIT=7200; fi
           mkdir -p kdir
+          # Saved downloads (built once by the build-cache workflow): attach each only if its
+          # notebook finished. Without them the run downloads the model and vLLM, as before.
+          CACHES=""
+          for kind in model wheels; do
+            if kaggle kernels status "$KAGGLE_USERNAME/scribe-cache-$kind" 2>/dev/null | grep -qi COMPLETE; then
+              CACHES="$CACHES $KAGGLE_USERNAME/scribe-cache-$kind"
+            fi
+          done
+          echo "attached caches:${CACHES:- none}"
+          export CACHES
           python - <<'PY'
           import json, os
           u, tok = os.environ["KAGGLE_USERNAME"], os.environ["TOKEN"]
@@ -139,7 +149,7 @@ jobs:
                      "enable_gpu": "true", "enable_internet": "true",
                      "machine_shape": os.environ["KAGGLE_ACCELERATOR"],
                      "dataset_sources": [f"{u}/scribe-state"],
-                     "competition_sources": [], "kernel_sources": []},
+                     "competition_sources": [], "kernel_sources": os.environ["CACHES"].split()},
                     open("kdir/kernel-metadata.json", "w"))
           PY
           kaggle kernels push -p kdir -t "$LIMIT" --accelerator "$KAGGLE_ACCELERATOR"

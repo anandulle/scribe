@@ -298,3 +298,150 @@ def test_kaggle_login_is_checked_before_any_upload():
     # not be the check; `kernels list --mine` returns 401 on a bad login.
     assert "kaggle kernels list --mine" in script
     assert "kaggle datasets list" not in script
+
+# ---- saved downloads: the model and vLLM wheels, built once by kaggle_cache.py --------------
+
+kaggle_cache = _load("kaggle_cache")
+MODEL = kaggle_run.DEFAULT_MODELS[0]
+T4 = {"name": "Tesla T4", "mib": 15360, "cc": 7.5}
+
+
+def _model_cache(tmp_path, name=MODEL["name"], truncate=False):
+    folder = tmp_path / "input" / "scribe-cache-model"
+    (folder / "model").mkdir(parents=True)
+    (folder / "model" / "config.json").write_text("{}")
+    (folder / "model" / "model.safetensors").write_bytes(b"x" * 100)
+    files = {"config.json": 2, "model.safetensors": 100}
+    if truncate:
+        (folder / "model" / "model.safetensors").write_bytes(b"x" * 10)   # a cut-off save
+    (folder / "scribe-cache.json").write_text(json.dumps({"kind": "model", "name": name, "files": files}))
+    return folder
+
+
+def test_saved_model_is_used_when_complete(tmp_path, monkeypatch):
+    _point_kaggle_dirs(monkeypatch, tmp_path)
+    folder = _model_cache(tmp_path)
+    path = kaggle_run.local_model(MODEL)
+    assert path == str(folder / "model")
+    cmd = kaggle_run.vllm_command(MODEL, [T4, T4], path)
+    assert cmd[cmd.index("--model") + 1] == path
+    # Scribe still asks for the model by its real name
+    assert cmd[cmd.index("--served-model-name") + 1] == MODEL["name"]
+
+
+def test_saved_model_is_ignored_when_incomplete_or_another_model(tmp_path, monkeypatch):
+    _point_kaggle_dirs(monkeypatch, tmp_path)
+    assert kaggle_run.local_model(MODEL) is None                       # nothing attached
+    _model_cache(tmp_path, truncate=True)
+    assert kaggle_run.local_model(MODEL) is None
+    other = tmp_path / "other"
+    other.mkdir()
+    _point_kaggle_dirs(monkeypatch, other)
+    _model_cache(other, name="Qwen/Qwen3-14B-AWQ")
+    assert kaggle_run.local_model(MODEL) is None
+
+
+def _wheels_cache(tmp_path, version="0.35.0"):
+    folder = tmp_path / "input" / "scribe-cache-wheels"
+    (folder / "wheels").mkdir(parents=True)
+    (folder / "scribe-cache.json").write_text(json.dumps({"kind": "wheels", "vllm_version": version}))
+    return folder
+
+
+def _record_pip(monkeypatch, tmp_path, offline_ok=True):
+    calls = []
+    monkeypatch.setattr(kaggle_run, "SRC", DEPLOY.parent)               # the repo itself: no clone
+
+    def fake_run(cmd, check=False, **kw):
+        calls.append(cmd)
+        ok = offline_ok or "--no-index" not in cmd
+
+        class R:
+            returncode = 0 if ok else 1
+        return R()
+    monkeypatch.setattr(kaggle_run.subprocess, "run", fake_run)
+    return calls
+
+
+def test_install_uses_saved_wheels_with_todays_requirements(tmp_path, monkeypatch):
+    _point_kaggle_dirs(monkeypatch, tmp_path)
+    folder = _wheels_cache(tmp_path)
+    calls = _record_pip(monkeypatch, tmp_path)
+    kaggle_run.install({"vllm_version": "0.35.0"})
+    offline = calls[0]
+    assert "--no-index" in offline and str(folder / "wheels") in offline
+    assert "vllm==0.35.0" in offline and any(r.startswith("trafilatura") for r in offline)
+    assert calls[1][-3:] == ["--no-deps", "-e", str(DEPLOY.parent)] and len(calls) == 2
+
+
+def test_install_downloads_when_wheels_fail_or_do_not_match(tmp_path, monkeypatch):
+    _point_kaggle_dirs(monkeypatch, tmp_path)
+    _wheels_cache(tmp_path)
+    calls = _record_pip(monkeypatch, tmp_path, offline_ok=False)
+    kaggle_run.install({"vllm_version": "0.35.0"})
+    assert "--no-index" in calls[0] and "--no-index" not in calls[-1] and "vllm==0.35.0" in calls[-1]
+
+    calls = _record_pip(monkeypatch, tmp_path)
+    kaggle_run.install({"vllm_version": "0.36.0"})                      # wheels are for another vLLM
+    assert len(calls) == 1 and "--no-index" not in calls[0]
+
+
+def test_cache_builder_records_every_model_file_and_size(tmp_path, monkeypatch):
+    monkeypatch.setattr(kaggle_cache, "WORK", tmp_path)
+
+    def fake_download(repo_id, revision, local_dir):
+        Path(local_dir, ".cache").mkdir(parents=True)
+        Path(local_dir, ".cache", "x.lock").write_text("")
+        Path(local_dir, "model-00001.safetensors").write_bytes(b"w" * 50)
+        Path(local_dir, "config.json").write_text("{}")
+    import types
+    import sys
+    monkeypatch.setitem(sys.modules, "huggingface_hub", types.SimpleNamespace(snapshot_download=fake_download))
+
+    class Resp:
+        def read(self):
+            return b'{"sha": "abc123"}'
+    monkeypatch.setattr(kaggle_cache.urllib.request, "urlopen", lambda *a, **k: Resp())
+    monkeypatch.setattr(kaggle_cache, "CACHE_JOB", {"kind": "model", "model": MODEL["name"]})
+    kaggle_cache.main()
+    marker = json.loads((tmp_path / "scribe-cache.json").read_text())
+    assert marker == {"kind": "model", "name": MODEL["name"], "revision": "abc123",
+                      "files": {"config.json": 2, "model-00001.safetensors": 50}}
+    # and what it wrote is exactly what the daily run accepts
+    assert kaggle_run.complete(tmp_path / "model", marker["files"])
+
+
+def test_cache_builder_refuses_more_than_kaggle_keeps(tmp_path, monkeypatch):
+    monkeypatch.setattr(kaggle_cache, "WORK", tmp_path)
+    monkeypatch.setattr(kaggle_cache, "MAX_OUTPUT_BYTES", 10)
+    monkeypatch.setattr(kaggle_cache, "build_model", lambda *a: {"kind": "model", "files": {"a": 11}})
+    monkeypatch.setattr(kaggle_cache, "CACHE_JOB", {"kind": "model", "model": "m"})
+    with pytest.raises(SystemExit):
+        kaggle_cache.main()
+    assert not (tmp_path / "scribe-cache.json").exists()               # no marker -> never used
+
+
+CACHE_WORKFLOW = yaml.safe_load(
+    (DEPLOY.parent / ".github" / "workflows" / "build-cache.yml").read_text(encoding="utf-8"))
+
+
+def test_cache_workflow_matches_the_daily_run_and_keeps_secrets_out_of_shell():
+    env = CACHE_WORKFLOW["jobs"]["cache"]["env"]
+    assert env["CACHE_MODEL"] == MODEL["name"]
+    assert env["VLLM_VERSION"] == WORKFLOW["jobs"]["digest"]["env"]["VLLM_VERSION"]
+    assert True not in CACHE_WORKFLOW or "schedule" not in CACHE_WORKFLOW[True]   # manual only
+    for step in CACHE_WORKFLOW["jobs"]["cache"]["steps"]:
+        assert "secrets." not in step.get("run", "")
+        run = step.get("run", "")
+        if "kernels push" in run:
+            assert '"enable_gpu": "false"' in run and "--accelerator" not in run       # no GPU quota
+        if "kernels output" in run:
+            assert "--file-pattern" in run                                          # never the 17 GB
+    src = (DEPLOY / "kaggle_cache.py").read_text(encoding="utf-8")
+    assert src.count("CACHE_JOB = {}") == 1
+
+
+def test_daily_run_attaches_only_finished_caches():
+    run = STEPS[_step("Run Scribe on Kaggle")]["run"]
+    assert "scribe-cache-$kind" in run and "grep -qi COMPLETE" in run
+    assert '"kernel_sources": os.environ["CACHES"].split()' in run
