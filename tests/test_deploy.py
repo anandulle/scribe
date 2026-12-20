@@ -284,3 +284,14 @@ def test_schedule_starts_at_9am_ist_on_weekdays():
     """GitHub cron is UTC: 03:30 UTC on Mon-Fri is 09:00 IST (UTC+5:30) the same weekday."""
     crons = [s["cron"] for s in WORKFLOW[True]["schedule"]]
     assert crons == ["30 3 * * 1-5"]
+
+def test_kaggle_login_is_checked_before_any_upload():
+    """A run once failed deep inside the upload with 'Authentication required' because Kaggle's new
+    KGAT_ tokens must go in KAGGLE_API_TOKEN. The login is now checked first and handles both styles."""
+    steps = WORKFLOW["jobs"]["digest"]["steps"]
+    names = [s.get("name", "") for s in steps]
+    login = names.index("Kaggle login check")
+    assert login < names.index("Upload config + state + job to the private Kaggle dataset")
+    script = steps[login]["run"]
+    assert "KGAT_" in script and "KAGGLE_API_TOKEN" in script
+    assert "kaggle datasets list --mine" in script

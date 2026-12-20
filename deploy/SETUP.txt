@@ -21,7 +21,7 @@ One-time steps (you do these; credentials are never entered by anyone but you)
 4. GitHub repo -> Settings -> Secrets and variables -> Actions -> Secrets -> New secret.
    Add these six (secrets are masked in logs and are NOT visible in a public repo):
      KAGGLE_USERNAME    your Kaggle username
-     KAGGLE_KEY         the key from the token
+     KAGGLE_KEY         the key from the token. Kaggle's newer single-string token\n                        (it starts with KGAT_) works too: paste it here, the workflow handles it
      SMTP_PASSWORD      the Gmail app password
      SCRIBE_EMAIL_FROM  the Gmail address that sends the digest
      SCRIBE_EMAIL_TO    where the digest goes

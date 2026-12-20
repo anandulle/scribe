@@ -47,6 +47,23 @@ jobs:
           pip install kaggle six pyyaml       # kaggle 2.x needs `six` but does not declare it
           pip install --no-deps -e .          # only Scribe's email code is needed here
 
+      - name: Kaggle login check
+        run: |
+          # Kaggle's newer tokens (they start with KGAT_) go in KAGGLE_API_TOKEN; the older
+          # username + key pair uses KAGGLE_KEY. Accept whichever was saved as the KAGGLE_KEY secret.
+          case "$KAGGLE_KEY" in
+            KGAT_*) echo "KAGGLE_API_TOKEN=$KAGGLE_KEY" >> "$GITHUB_ENV"
+                    echo "Kaggle login: new-style API token" ;;
+            *)      echo "Kaggle login: username + key" ;;
+          esac
+          if [ -z "$KAGGLE_USERNAME" ] || [ -z "$KAGGLE_KEY" ]; then
+            echo "KAGGLE_USERNAME or KAGGLE_KEY secret is empty"; exit 1
+          fi
+          if [ "${KAGGLE_KEY#KGAT_}" != "$KAGGLE_KEY" ]; then export KAGGLE_API_TOKEN="$KAGGLE_KEY"; fi
+          kaggle datasets list --mine --page-size 1 >/dev/null \
+            || { echo "Kaggle rejected the login. Check the KAGGLE_USERNAME and KAGGLE_KEY secrets."; exit 1; }
+          echo "Kaggle login works"
+
       - name: Load saved state (papers already seen)
         run: |
           mkdir -p state
