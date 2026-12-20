@@ -1,0 +1,3 @@
+# Launchers must keep their native line endings on every machine
+*.sh  text eol=lf
+*.bat text eol=crlf
