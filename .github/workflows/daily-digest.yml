@@ -1,0 +1,133 @@
+name: daily-digest
+
+# GitHub Actions is only the scheduler + the courier:
+#   1. upload config + "already seen" database to a PRIVATE Kaggle dataset
+#   2. run deploy/kaggle_run.py on a Kaggle GPU (Ollama + qwen3:30b + the normal `scribe run`)
+#   3. download the result and send the email from here (Gmail password stays in GitHub)
+#   4. only after the email went out, save the updated database on the `state` branch
+on:
+  schedule:
+    - cron: "30 1 * * 1-5"      # Mon–Fri 01:30 UTC — change to your morning (cron uses UTC)
+  workflow_dispatch:            # lets you run it by hand from the Actions tab
+    inputs:
+      smoke_test:
+        description: "Cheap test: 1 topic, tiny model (qwen3:0.6b), state NOT saved"
+        type: boolean
+        default: true
+
+concurrency:
+  group: daily-digest
+  cancel-in-progress: false
+
+permissions:
+  contents: write               # needed to update the `state` branch
+
+jobs:
+  digest:
+    # Off until you set the repository variable ENABLE_DIGEST=true (after adding the secrets),
+    # so the schedule does not fail every weekday before setup is finished.
+    if: ${{ vars.ENABLE_DIGEST == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+      KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+      SCRIBE_CONFIG: ${{ secrets.SCRIBE_CONFIG }}
+      KAGGLE_ACCELERATOR: NvidiaTeslaT4     # Kaggle's own help: "NvidiaTeslaT4 for GPU T4 x2"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install tools
+        run: |
+          pip install kaggle six pyyaml       # kaggle 2.x needs `six` but does not declare it
+          pip install --no-deps -e .          # only Scribe's email code is needed here
+
+      - name: Load saved state (papers already seen)
+        run: |
+          mkdir -p state
+          if git ls-remote --exit-code --heads origin state >/dev/null 2>&1; then
+            git fetch --depth 1 origin state
+            git archive FETCH_HEAD | tar -x -C state
+          fi
+          ls -la state/data 2>/dev/null || echo "no saved state yet (first run)"
+
+      - name: Upload config + state to the private Kaggle dataset
+        env:
+          SMOKE: ${{ inputs.smoke_test }}
+        run: |
+          ID="$KAGGLE_USERNAME/scribe-state"
+          mkdir -p ds
+          find state/data -maxdepth 1 -type f ! -name '*.log' -exec cp {} ds/ \; 2>/dev/null || true
+          python deploy/prepare_config.py          # writes ds/config.yaml from the secret
+          python - <<'PY'
+          import json, os
+          u = os.environ["KAGGLE_USERNAME"]
+          json.dump({"title": "scribe-state", "id": f"{u}/scribe-state",
+                     "licenses": [{"name": "CC0-1.0"}]}, open("ds/dataset-metadata.json", "w"))
+          PY
+          if kaggle datasets status "$ID" >/dev/null 2>&1; then
+            kaggle datasets version -p ds -t -m "state $(date -u +%F)"
+          else
+            kaggle datasets create -p ds -t       # private by default; -t = no CSV conversion
+          fi
+          for i in $(seq 1 30); do
+            s=$(kaggle datasets status "$ID" 2>&1 || true); echo "dataset: $s"
+            echo "$s" | grep -qi ready && break; sleep 10
+          done
+
+      - name: Run Scribe on Kaggle (GPU)
+        env:
+          SMOKE: ${{ inputs.smoke_test }}
+        run: |
+          # Hard cap on Kaggle run time protects your weekly GPU quota.
+          if [ "$SMOKE" = "true" ]; then LIMIT=1800; else LIMIT=7200; fi
+          mkdir -p kdir
+          cp deploy/kaggle_run.py kdir/
+          python - <<'PY'
+          import json, os
+          u = os.environ["KAGGLE_USERNAME"]
+          json.dump({"id": f"{u}/scribe-run", "title": "scribe-run",
+                     "code_file": "kaggle_run.py", "language": "python",
+                     "kernel_type": "script", "is_private": "true",
+                     "enable_gpu": "true", "enable_internet": "true",
+                     "dataset_sources": [f"{u}/scribe-state"],
+                     "competition_sources": [], "kernel_sources": []},
+                    open("kdir/kernel-metadata.json", "w"))
+          PY
+          kaggle kernels push -p kdir -t "$LIMIT" --accelerator "$KAGGLE_ACCELERATOR"
+          sleep 60
+          for i in $(seq 1 120); do                # up to ~2 hours
+            s=$(kaggle kernels status "$KAGGLE_USERNAME/scribe-run" 2>&1 || true); echo "$s"
+            if echo "$s" | grep -qiE 'COMPLETE|ERROR|CANCEL'; then break; fi
+            sleep 60
+          done
+          mkdir -p out
+          kaggle kernels output "$KAGGLE_USERNAME/scribe-run" -p out -o
+          ls -R out | head -50
+
+      - name: Email the digest
+        env:
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SCRIBE_EMAIL_TO: ${{ secrets.SCRIBE_EMAIL_TO }}
+          SCRIBE_EMAIL_FROM: ${{ secrets.SCRIBE_EMAIL_FROM }}
+        run: python deploy/send_digest.py out
+
+      - name: Save state (only after the email succeeded)
+        if: ${{ inputs.smoke_test != true }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -d out/data ] || { echo "no data to save"; exit 0; }
+          rm -rf newstate && mkdir -p newstate/data
+          cp out/data/* newstate/data/ 2>/dev/null || true
+          cd newstate
+          git init -q -b state
+          git config user.name  "scribe-bot"
+          git config user.email "scribe-bot@users.noreply.github.com"
+          git add data
+          git commit -q -m "state $(date -u +%F)"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" state

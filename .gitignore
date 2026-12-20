@@ -39,6 +39,11 @@ CLAUDE.md
 !.github/workflows/
 .github/workflows/*
 !.github/workflows/tests.yml
+!.github/workflows/daily-digest.yml
+
+# ---- Cloud run (GitHub Actions + Kaggle): tracked, contains no secrets ----
+!deploy/
+deploy/out/
 
 # ---- Python / tooling ----
 __pycache__/

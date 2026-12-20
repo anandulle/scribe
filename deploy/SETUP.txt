@@ -1,0 +1,49 @@
+SETUP — daily digest with GitHub Actions + Kaggle (no laptop needed)
+
+How it works
+  GitHub Actions (weekday cron) -> private Kaggle dataset "scribe-state" (config + seen papers)
+  -> Kaggle GPU notebook "scribe-run" (Ollama + qwen3:30b + the normal `scribe run`;
+     the finished email is CAPTURED, not sent, by deploy/run_capture.py)
+  -> GitHub Actions sends that exact email (Gmail) and only then saves the seen-papers
+     database on the `state` branch (so a failed send loses nothing).
+
+One-time steps (you do these; credentials are never entered by anyone but you)
+
+1. Kaggle account: kaggle.com -> verify your phone number (needed for GPU + internet).
+2. Kaggle API token: Settings -> API -> "Create New Token". It gives a username and key.
+3. Gmail app password: myaccount.google.com/apppasswords (2-step verification must be on).
+4. GitHub repo -> Settings -> Secrets and variables -> Actions -> Secrets -> New secret.
+   Add these six (secrets are masked in logs and are NOT visible in a public repo):
+     KAGGLE_USERNAME    your Kaggle username
+     KAGGLE_KEY         the key from the token
+     SMTP_PASSWORD      the Gmail app password
+     SCRIBE_EMAIL_FROM  the Gmail address that sends the digest
+     SCRIBE_EMAIL_TO    where the digest goes
+     SCRIBE_CONFIG      the whole text of your edited deploy/config.kaggle.example.yaml
+5. Same page -> Variables -> New variable:  ENABLE_DIGEST = true
+   (Until this is set the workflow does nothing, so the schedule cannot fail early.)
+6. FIRST RUN = SMOKE TEST. Actions tab -> "daily-digest" -> Run workflow, leave
+   "smoke_test" ticked. It uses 1 topic and a tiny model (qwen3:0.6b), is capped at 30 min
+   of Kaggle time, and does not save state. You should get a (short) digest email.
+   Read the log: it must show the GPUs Kaggle gave you (nvidia-smi), "Ollama" starting, and
+   "Sent: <subject>".
+7. Only then run it again with smoke_test UNticked: the real run with qwen3:30b
+   (capped at 2 hours of Kaggle time; the ~19 GB model download happens on Kaggle).
+8. When that emails you correctly, the weekday schedule takes over by itself.
+   The cron time in .github/workflows/daily-digest.yml is UTC: change it to your morning.
+
+GPU
+  The workflow asks for KAGGLE_ACCELERATOR=NvidiaTeslaT4. Kaggle's own CLI help describes
+  that value as "GPU T4 x2" (2 x 16 GB), which is what a 19 GB model needs.
+  Watch the weekly GPU quota on your Kaggle profile after the first full run.
+
+Not verified until you run step 6
+  - Ollama's installer on Kaggle (no systemd), disk space and RAM on the Kaggle machine.
+  - Whether qwen3:30b fits and is fast enough on T4 x2.
+  - If the 30B model is too slow or fails, set llm.model to "qwen3:14b" or "qwen3:8b"
+    in your SCRIBE_CONFIG secret.
+
+Privacy
+  - Your config (topics) lives only in the GitHub secret and the PRIVATE Kaggle dataset.
+  - The `state` branch is public if the repo is public: it holds the seen-papers database
+    (paper URLs, summaries, topic names), but no keys, passwords, or email addresses.

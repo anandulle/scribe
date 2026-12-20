@@ -1,0 +1,53 @@
+# Config for the Kaggle run. Paste your edited copy into the GitHub secret SCRIBE_CONFIG
+# (never commit your own version — this repo is public).
+# Same format as configs/config.example.yaml; only what differs is shown here.
+
+topics:
+  - topic: "precision oncology"
+    arxiv:
+      categories: ["q-bio.QM", "q-bio.GN", "cs.LG"]
+  - topic: "AI in histopathology"
+    arxiv:
+      categories: ["cs.CV", "eess.IV", "cs.LG", "q-bio.QM"]
+  - topic: "cancer multi-omics"
+    arxiv:
+      categories: ["q-bio.GN", "q-bio.QM", "cs.LG"]
+
+auto_queries:
+  enabled: true
+  count: 6
+  refresh_days: 7
+
+search_provider: ["pubmed", "europepmc", "openalex", "arxiv"]
+max_results_per_query: 10
+
+recency:
+  max_age_days: 3
+  drop_undated: false
+
+# Kaggle only SAVES the digest folder; GitHub Actions sends the email.
+delivery_method: ["markdown"]
+
+ranking:
+  top_n: 3
+  candidates: 20
+  enrich: true
+
+digest:
+  folder: "digests"
+  attach: true
+
+llm:
+  provider: "ollama"
+  model: "qwen3:30b"          # Qwen3-30B-A3B (mixture of experts, ~19 GB at 4-bit)
+  think: false
+  keep_alive: "10m"
+  unload_after_run: true
+  timeout_seconds: 600
+  max_output_tokens: 1500
+  context_chars: 12000
+  num_ctx: 8192
+
+db_path: "data/scribe.db"
+dedup_similarity_threshold: 0.85
+embedding_model: "all-MiniLM-L6-v2"
