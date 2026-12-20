@@ -44,6 +44,9 @@
   .days { display:flex; gap:8px; flex-wrap:wrap; } .days label { font-weight:400; margin:0; display:flex; gap:4px; align-items:center; }
   .ask { border:2px solid var(--warn); background:#fff8e6; }
   .ask h2 { color:var(--warn); }
+.pagehead { font-size:13px; font-weight:700; letter-spacing:.04em; text-transform:uppercase; color:var(--muted); margin:18px 0 -4px; }
+  .readylist { list-style:none; padding:0; margin:12px 0; } .readylist li { padding:3px 0; font-size:14px; } .readylist li.ok::before { content:"\2713  "; color:var(--ok); font-weight:700; } .readylist li.bad::before { content:"\2717  "; color:var(--bad); font-weight:700; }
+  body.p1 .p2only { display:none !important; }
 .filebtn{display:inline;color:#2456d6;text-decoration:underline;cursor:pointer;font-weight:600}
 </style>
 </head>
@@ -57,13 +60,16 @@
     <p id="saved_text"></p>
     <div class="actions">
       <button id="btn_runsaved" class="start" style="font-size:17px;padding:12px 24px">▶ Run now with my saved settings</button>
-      <button id="btn_change" class="secondary">Change my settings</button>
+      <button id="btn_topics2" class="secondary">Change my topics</button>
+      <button id="btn_change" class="secondary">Change accounts or schedule</button>
     </div>
     <p class="hint">Running changes nothing: your answers stay exactly as saved.</p>
   </section>
   <p class="hint hidden" id="firsttime"><b>First time here?</b> Answer the questions below once. Scribe remembers them, so next time you only press one button.</p>
 
 <div id="form">
+<div id="page1">
+<p class="pagehead">Page 1 of 2 &middot; where it runs and your accounts</p>
 
   <section>
     <h2>Where should Scribe run?</h2>
@@ -75,33 +81,10 @@
     </div>
   </section>
 
-  <section>
-    <h2><span class="n">1</span>What do you want to follow?</h2>
-    <label for="topics">Topics</label>
-    <p class="hint">One per line. Broad headings are enough; the AI writes the detailed searches.</p>
-    <textarea id="topics" placeholder="quantum error correction&#10;LLM agents for software engineering&#10;monetary policy and inflation"></textarea>
-    <p class="hint">Already have a list? Type or paste it above, or <label class="filebtn">load it from a file<input type="file" id="file_topics" accept=".txt,.csv,.tsv,.json,.md" hidden></label> (.txt, .csv, .json: one topic per line, or the first column).</p>
-    <label for="questions">Research questions <span class="pill">optional</span></label>
-    <p class="hint">Specific things you want answered, one per line. Each is followed like its own topic.</p>
-    <textarea id="questions" style="min-height:70px" placeholder="Does retrieval augmentation reduce hallucinations in small models?"></textarea>
-    <label class="check"><input type="checkbox" id="use_profile">
-      <span><b>Learn each field first (recommended).</b> Whatever the field, Scribe works out its best-known papers, journals and authors, then looks for new papers that build on them and ranks those higher.</span></label>
-    <label for="my_papers">Papers you already have or like, including your own <span class="pill">optional</span></label>
-    <p class="hint">DOIs, links or titles, one per line. Scribe looks for new papers like these, but most of what it learns comes from the field itself.</p>
-    <textarea id="my_papers" style="min-height:70px" placeholder="10.1038/s41586-021-03819-2&#10;Highly accurate protein structure prediction with AlphaFold"></textarea>
-    <p class="hint">Or <label class="filebtn">upload your reference list<input type="file" id="file_papers" accept=".bib,.ris,.csv,.tsv,.json,.txt,.md" hidden></label> from Zotero, Mendeley, EndNote or Google Scholar (.bib, .ris, .csv, .json, .txt). The file is read in your browser and never uploaded anywhere.</p>
-    <p class="hint" id="upload_msg" role="status"></p>
-    <div class="row">
-      <div><label for="max_age_days">Only papers from the last (days)</label>
-        <input type="number" id="max_age_days" min="0" max="365" value="3"></div>
-      <div><label for="top_n">Top papers per topic in the email</label>
-        <input type="number" id="top_n" min="1" max="10" value="3"></div>
-    </div>
-    <p class="hint cloudonly">In the cloud use at most 8 topics and questions together (the daily run is limited to two hours).</p>
-  </section>
+
 
   <section>
-    <h2><span class="n">2</span>Where should the digest go?</h2>
+    <h2><span class="n">1</span>Where should the digest go?</h2>
     <label for="email_to">Send the digest to</label>
     <input type="email" id="email_to" placeholder="you@gmail.com" autocomplete="off">
     <p class="hint">Several people? Separate the addresses with commas.</p>
@@ -123,7 +106,7 @@
 
   <!-- ================= this computer ================= -->
   <section class="localonly">
-    <h2><span class="n">3</span>The AI model</h2>
+    <h2><span class="n">2</span>The AI model</h2>
     <label for="llm_provider">Which AI should write the summaries?</label>
     <select id="llm_provider">
       <option value="ollama">Free, on my computer (Ollama), recommended</option>
@@ -150,7 +133,7 @@
 
   <!-- ================= the cloud ================= -->
   <section class="cloudonly">
-    <h2><span class="n">3</span>Kaggle: the free GPU</h2>
+    <h2><span class="n">2</span>Kaggle: the free GPU</h2>
     <p class="hint">Kaggle lends Scribe a GPU for about 20 minutes a day, free. The model is Qwen3-30B-A3B; nothing to choose or install.</p>
     <ol class="steps">
       <li>Create a free account at <a href="https://www.kaggle.com/account/login?phase=startRegisterTab" target="_blank" rel="noopener">kaggle.com</a> (skip if you have one).</li>
@@ -164,7 +147,7 @@
   </section>
 
   <section class="cloudonly">
-    <h2><span class="n">4</span>GitHub: the daily scheduler</h2>
+    <h2><span class="n">3</span>GitHub: the daily scheduler</h2>
     <p class="hint">GitHub starts the run every day and sends the email. Scribe uses <b>your own copy of the Scribe repository only</b>; the list of papers you have already seen is kept on its <code>scribe-state</code> branch. If your copy is public, that list (paper links and titles, topic names; never passwords or keys) is public.</p>
     <ol class="steps">
       <li>Have a free <a href="https://github.com/signup" target="_blank" rel="noopener">GitHub account</a> (skip if you have one).</li>
@@ -176,7 +159,7 @@
   </section>
 
   <section class="cloudonly">
-    <h2><span class="n">5</span>When should it run?</h2>
+    <h2><span class="n">4</span>When should it run?</h2>
     <div class="row">
       <div><label for="run_time">Time of day</label><input type="time" id="run_time" value="09:00"></div>
       <div><label for="timezone">Your timezone</label><input type="text" id="timezone" placeholder="Asia/Kolkata"></div>
@@ -185,6 +168,49 @@
     <div class="days" id="days"></div>
     <p class="hint">The email arrives 20-40 minutes after the start time (the GPU needs that long). GitHub's clock does not follow daylight saving: if your clocks change, run this setup again to move the time.</p>
   </section>
+
+  <section id="checksec">
+    <h2>Check that everything is in place</h2>
+    <p class="hint">Looks at what you entered above and, for the cloud, at GitHub. Nothing is changed. Your topics come next, on the following page.</p>
+    <div class="actions"><button class="start" id="btn_check1">Check</button></div>
+    <ul id="ready_list" class="readylist hidden" aria-live="polite"></ul>
+    <div class="actions"><button class="start hidden" id="btn_next1">Continue: choose your topics &rarr;</button></div>
+  </section>
+</div><!-- /page1 -->
+
+<div id="page2" class="hidden">
+<p class="pagehead">Page 2 of 2 &middot; what to follow</p>
+  <section>
+    <h2>What Scribe does for you</h2>
+    <p class="hint">Every day Scribe searches PubMed, Europe PMC, OpenAlex and arXiv for new papers on your topics, removes repeats and ranks them. For each field it also learns the best-known papers, journals and authors, so new work that builds on them rises to the top. An AI reads the best few and writes a short plain-language summary of each. You get them in one email, the Reader's Digest. You say what to follow once, and you can change it here any time.</p>
+    <p class="hint">Now tell it what you care about: type or paste your topics, or load a list from a file on this computer. If you already have papers you like or wrote (a reference list from Zotero, Mendeley or EndNote, or a plain list of DOIs or titles), add them too and Scribe looks for more like them.</p>
+  </section>
+  <section>
+    <h2><span class="n">1</span>What do you want to follow?</h2>
+    <label for="topics">Topics</label>
+    <p class="hint">One per line. Broad headings are enough; the AI writes the detailed searches.</p>
+    <textarea id="topics" placeholder="quantum error correction&#10;LLM agents for software engineering&#10;monetary policy and inflation"></textarea>
+    <p class="hint">Already have a list? Type or paste it above, or <label class="filebtn">load it from a file<input type="file" id="file_topics" accept=".txt,.csv,.tsv,.json,.md" hidden></label> (.txt, .csv, .json: one topic per line, or the first column).</p>
+    <label for="questions">Research questions <span class="pill">optional</span></label>
+    <p class="hint">Specific things you want answered, one per line. Each is followed like its own topic.</p>
+    <textarea id="questions" style="min-height:70px" placeholder="Does retrieval augmentation reduce hallucinations in small models?"></textarea>
+    <label class="check"><input type="checkbox" id="use_profile">
+      <span><b>Learn each field first (recommended).</b> Whatever the field, Scribe works out its best-known papers, journals and authors, then looks for new papers that build on them and ranks those higher.</span></label>
+    <label for="my_papers">Papers you already have or like, including your own <span class="pill">optional</span></label>
+    <p class="hint">DOIs, links or titles, one per line. Scribe looks for new papers like these, but most of what it learns comes from the field itself.</p>
+    <textarea id="my_papers" style="min-height:70px" placeholder="10.1038/s41586-021-03819-2&#10;Highly accurate protein structure prediction with AlphaFold"></textarea>
+    <p class="hint">Or <label class="filebtn">upload your reference list<input type="file" id="file_papers" accept=".bib,.ris,.csv,.tsv,.json,.txt,.md" hidden></label> from Zotero, Mendeley, EndNote or Google Scholar (.bib, .ris, .csv, .json, .txt). The file is read in your browser and never uploaded anywhere.</p>
+    <p class="hint" id="upload_msg" role="status"></p>
+    <div class="row">
+      <div><label for="max_age_days">Only papers from the last (days)</label>
+        <input type="number" id="max_age_days" min="0" max="365" value="3"></div>
+      <div><label for="top_n">Top papers per topic in the email</label>
+        <input type="number" id="top_n" min="1" max="10" value="3"></div>
+    </div>
+    <p class="hint cloudonly">In the cloud use at most 8 topics and questions together (the daily run is limited to two hours).</p>
+  </section>
+  <p class="hint"><a href="#" id="back1">&larr; Back to page 1 (where it runs and your accounts)</a></p>
+</div>
 
 </div><!-- /form -->
 
@@ -198,19 +224,19 @@
   </section>
 
   <section id="gosec">
-    <h2 class="gohide"><span class="n" id="last_n">6</span>Save and go</h2>
-    <div id="local_actions" class="actions localonly gohide">
+    <h2 class="gohide p2only"><span class="n" id="last_n">2</span>Save and go</h2>
+    <div id="local_actions" class="actions localonly gohide p2only">
       <button id="btn_save">Save my settings</button>
       <button class="secondary" id="btn_check">Check everything</button>
       <button class="secondary" id="btn_test">Send a test email</button>
     </div>
     <div id="msg" class="msg"></div>
-    <div class="actions gohide">
+    <div class="actions gohide p2only">
       <button class="start" id="btn_start">▶ Start</button>
       <button class="secondary cloudonly" id="btn_full">Run the full digest now</button>
     </div>
-    <p class="hint localonly gohide">Start runs Scribe in the background. You can close this page; the digest arrives by email in a few minutes.</p>
-    <p class="hint cloudonly gohide">The first start is a short test run (one topic) so you can see that everything works. After that, Scribe runs by itself at the time you chose. If your settings are already on GitHub, nothing is changed unless you say so.</p>
+    <p class="hint localonly gohide p2only">Start runs Scribe in the background. You can close this page; the digest arrives by email in a few minutes.</p>
+    <p class="hint cloudonly gohide p2only">The first start is a short test run (one topic) so you can see that everything works. After that, Scribe runs by itself at the time you chose. If your settings are already on GitHub, nothing is changed unless you say so.</p>
     <pre id="log" class="hidden"></pre>
   </section>
 </main>
@@ -312,7 +338,7 @@ const mode = () => document.querySelector("input[name=mode]:checked").value;
 
 function say(text, kind) { const m = $("msg"); m.textContent = text; m.className = "msg " + (kind || ""); }
 function pill(id, ok, yes, no) { const p = $(id); p.textContent = ok ? yes : no; p.className = "pill " + (ok ? "ok" : "bad"); }
-function busy(on) { ["btn_start","btn_full","btn_save","btn_check","btn_test","btn_pull"].forEach(b => $(b).disabled = on); }
+function busy(on) { ["btn_start","btn_full","btn_save","btn_check","btn_test","btn_pull","btn_check1","btn_next1"].forEach(b => $(b).disabled = on); }
 
 function form() {
   return {
@@ -330,7 +356,6 @@ function showMode() {
   document.querySelectorAll(".cloudonly").forEach(e => e.classList.toggle("hidden", !cloud));
   document.querySelectorAll(".localonly").forEach(e => e.classList.toggle("hidden", cloud));
   $("m_cloud").classList.toggle("on", cloud); $("m_local").classList.toggle("on", !cloud);
-  $("last_n").textContent = cloud ? "6" : "4";
   $("btn_start").textContent = cloud ? "▶ Save, launch and start" : "▶ Start";
   const hosted = $("llm_provider").value !== "ollama";
   $("box_ollama").classList.toggle("hidden", hosted); $("box_hosted").classList.toggle("hidden", !hosted);
@@ -369,6 +394,49 @@ function showSaved(s) {
     + (m.repo ? " GitHub copy: " + m.repo + "." : "") + (m.email_to ? " Digest goes to " + m.email_to + "." : "");
 }
 let changing = false;
+
+// ---- two pages: 1 = where it runs + accounts, 2 = what to follow ----
+let page = 1;
+function showPage(n) {
+  page = n;
+  $("page1").classList.toggle("hidden", n !== 1); $("page2").classList.toggle("hidden", n !== 2);
+  document.body.classList.toggle("p1", n === 1);
+  window.scrollTo(0, 0);
+}
+async function checkPage1() {
+  const f = form(), cloud = f.mode === "cloud", items = [];
+  say("Checking…", ""); busy(true); show1(false);
+  try {
+    const st = await api("/api/state");
+    if (cloud) {
+      const c = await api("/api/cloud-check", { ...f, topics: f.topics.length || f.questions.length ? f.topics : ["placeholder"] });
+      if (!c.ok) items.push([false, c.error || "Could not check GitHub."]);
+      else if (c.configured) items.push([true, `Your cloud setup is already on GitHub (${c.repo}${c.when ? ", " + c.when : ""})`]);
+      else if (c.problems && c.problems.length) c.problems.forEach(p => items.push([false, p]));
+      else items.push([true, "GitHub token works and every account detail is filled in" + (c.missing && c.missing.length ? " (still to create on GitHub: " + c.missing.join(", ") + ")" : "")]);
+    } else {
+      const email = /^[^@\s,]+@[^@\s,]+\.[^@\s,]+$/, to = f.email_to.split(",").map(x => x.trim()).filter(Boolean);
+      items.push([to.length > 0 && to.every(e => email.test(e)), "Address that receives the digest"]);
+      items.push([email.test(f.email_from.trim()), "Gmail address that sends it"]);
+      items.push([!!f.smtp_password.trim() || st.has_password, "Gmail app password"]);
+      if (f.llm_provider === "ollama") {
+        items.push([!!(st.ollama && st.ollama.installed), "Ollama is installed"]);
+        items.push([!!(st.ollama && st.ollama.model_ready), "The AI model is downloaded"]);
+      } else {
+        items.push([!!f.llm_model.trim(), "Model name"]);
+        items.push([!!f.api_key.trim() || st.has_api_key, "API key"]);
+      }
+    }
+  } catch (e) { items.push([false, "Something went wrong: " + e]); }
+  const ul = $("ready_list"); ul.textContent = "";
+  items.forEach(([ok, label]) => { const li = document.createElement("li"); li.className = ok ? "ok" : "bad"; li.textContent = label; ul.appendChild(li); });
+  ul.classList.remove("hidden");
+  const all = items.length > 0 && items.every(i => i[0]);
+  $("btn_next1").classList.toggle("hidden", !all);
+  say(all ? "Everything needed is in place." : "Something is missing: see the list.", all ? "ok" : "bad");
+  busy(false);
+}
+const show1 = on => { $("ready_list").classList.toggle("hidden", !on); $("btn_next1").classList.toggle("hidden", !on); };
 
 // A yes/no question that blocks until the user answers. Resolves true (update) or false (keep).
 function ask(title, text) {
@@ -454,7 +522,11 @@ async function launchCloud() {
   } catch (e) { say("Something went wrong: " + e, "bad"); busy(false); }
 }
 
-$("btn_change").onclick = async () => { changing = true; showSaved(await api("/api/state")); };
+$("btn_change").onclick = async () => { changing = true; showPage(1); showSaved(await api("/api/state")); };
+$("btn_topics2").onclick = async () => { changing = true; showPage(2); showSaved(await api("/api/state")); };
+$("btn_check1").onclick = checkPage1;
+$("btn_next1").onclick = () => showPage(2);
+$("back1").onclick = e => { e.preventDefault(); showPage(1); };
 $("btn_runsaved").onclick = async () => {
   say("Starting…", "");
   if (mode() === "cloud") { await startCloud(false); return; }
@@ -467,12 +539,13 @@ $("llm_provider").onchange = showMode;
 $("btn_save").onclick = () => saveLocal();
 $("btn_check").onclick = () => launchLocal("/api/check", "Checking your setup", true);
 $("btn_test").onclick = () => launchLocal("/api/test-email", "Sending a test email", true);
-$("btn_pull").onclick = () => launchLocal("/api/pull-model", "Downloading the AI model", true);
+$("btn_pull").onclick = () => launchLocal("/api/pull-model", "Downloading the AI model", false);
 $("btn_start").onclick = () => mode() === "cloud" ? launchCloud() : launchLocal("/api/start", "Scribe is working", true);
 $("btn_full").onclick = async () => {
   if (!(await ask("Run the full digest now?", "This uses a Kaggle GPU session (about 20-40 minutes) and emails the full digest. Your settings are not changed."))) return;
   startCloud(false, "/api/cloud-run-full");
 };
+showPage(1);
 load();
 </script>
 </body>

@@ -485,7 +485,8 @@
   }
   function forgetToken() {
     try { sessionStorage.removeItem(TOKEN_KEY); localStorage.removeItem(TOKEN_KEY); } catch (e) { /* nothing to do */ }
-    $("token").value = ""; $("remember").checked = false;
+    $("token").value = ""; $("remember").checked = true;
+    show("token_box", true); show("btn_connect", true); show("btn_forget", false);
     ui.info = null; ui.login = "";
     show("who", false); show("saved", false); show("form", false); show("run_box", false);
     say("Your token was removed from this browser.", "ok");
@@ -596,8 +597,8 @@
       keepToken(token, $("remember").checked);
       $("token").value = "";
       ui.info = await inspect(gh, ui.login);
-      $("who").textContent = "Connected as " + ui.login + ".";
-      show("who", true);
+      $("who").textContent = "Signed in to GitHub as " + ui.login + ".";
+      show("who", true); show("token_box", false); show("btn_connect", false); show("btn_forget", true);
       fillForm(ui.info.answers);
       markSaved(ui.info);
       if (ui.info.configured) {
@@ -611,6 +612,7 @@
       }
     } catch (e) {
       say(e instanceof CloudError ? e.message : "Something went wrong: " + e.message, "bad");
+      show("token_box", true); show("btn_connect", true);
     }
     setBusy(false);
   }

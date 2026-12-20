@@ -61,17 +61,19 @@
 
   <section id="connect">
     <h2><span class="n">1</span>Connect GitHub</h2>
+    <div id="token_box">
     <ol class="steps">
       <li>Have a free <a href="https://github.com/signup" target="_blank" rel="noopener noreferrer">GitHub account</a> (skip if you have one).</li>
       <li><a href="https://github.com/settings/tokens/new?scopes=repo,workflow&amp;description=Scribe%20setup" target="_blank" rel="noopener noreferrer">Open this link</a>: it fills in the name and ticks <b>repo</b> and <b>workflow</b> for you. Set <b>Expiration</b> to <b>No expiration</b> (or 1 year), press <b>Generate token</b> at the bottom, copy the token (it starts with ghp_) and paste it below.</li>
     </ol>
     <label for="token">GitHub token</label>
     <input type="password" id="token" autocomplete="off" spellcheck="false">
-    <label class="check"><input type="checkbox" id="remember"><span>Remember on this device. Leave this unticked on a shared computer: then the token is forgotten when you close the tab.</span></label>
+    <label class="check"><input type="checkbox" id="remember" checked><span>Keep me signed in on this device, so you are not asked again. Untick this on a shared computer: then the token is forgotten when you close the tab. <b>Sign out</b> removes it any time.</span></label>
     <p class="privacy">The token is only ever sent to github.com, to set up your copy of Scribe and check its progress. Your Gmail password and Kaggle key are encrypted in this page before they are sent, and are never shown again.</p>
+    </div>
     <div class="actions">
       <button id="btn_connect">Connect</button>
-      <button id="btn_forget" class="secondary">Forget my token</button>
+      <button id="btn_forget" class="secondary hidden">Sign out</button>
     </div>
     <p id="who" class="hint hidden"></p>
     <div id="msg_connect" class="msg"></div>
