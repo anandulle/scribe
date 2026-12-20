@@ -670,7 +670,7 @@
     window.addEventListener("scroll", function () { if (!pending) { pending = true; window.requestAnimationFrame(frame); } }, { passive: true });
     frame();
     var items = Array.prototype.slice.call(document.querySelectorAll(".reveal"));
-    if (calm || !("IntersectionObserver" in window)) { items.forEach(function (el) { el.classList.add("in"); }); bar.style.setProperty("--tl", "1"); return; }
+    if (!("IntersectionObserver" in window)) { items.forEach(function (el) { el.classList.add("in"); }); bar.style.setProperty("--tl", "1"); return; }
     var io = new IntersectionObserver(function (entries) {
       entries.forEach(function (e) {
         if (!e.isIntersecting) { return; }

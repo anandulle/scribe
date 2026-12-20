@@ -184,11 +184,12 @@
   .cta-band { margin-top:40px; text-align:center; background:var(--night); color:#fff; border-radius:26px; padding:38px 20px; position:relative; overflow:hidden; }
   .cta-band h3 { font-family:var(--serif); font-size:clamp(1.4rem,3vw,2rem); margin:0 0 18px; }
   @media (max-width:860px) { .rank-grid { grid-template-columns:1fr; } .wrow { grid-template-columns:110px 1fr 30px; } .navbtn { margin-left:auto; } }
+  /* Reduced-motion setting (Windows "Animation effects" off): keep the gentle fades and the pipeline/ranking
+     animation, which carry the explanation, and drop only the big motion (drifting glow, parallax, marquee). */
   @media (prefers-reduced-motion:reduce) {
     html { scroll-behavior:auto; }
-    *, *::before, *::after { animation:none !important; transition:none !important; }
-    .reveal { opacity:1; transform:none; } .card3 { transform:rotate(var(--r)); }
-    .fr::before, .wrow i::after { transform:none !important; }
+    .blob, .brand i, .eyebrow::before, .shimmer, .card3, .marquee, .cue::after, .hero .rise { animation:none !important; }
+    .reveal { transform:none; } .card3 { transform:rotate(var(--r)) !important; } .step4:hover { transform:none; }
   }
 </style>
 </head>
