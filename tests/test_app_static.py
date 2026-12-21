@@ -139,6 +139,8 @@ def run_in_browser(body: str) -> dict:
         page.write_text(PAGE.format(app=APP.as_uri(), body=body), encoding="utf-8")
         cmd = [BROWSER, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
                f"--user-data-dir={Path(tmp) / 'profile'}", "--virtual-time-budget=20000", "--dump-dom", page.as_uri()]
+        if sys.platform != "win32":                      # CI runners are Linux containers: Chrome needs these there
+            cmd[1:1] = ["--no-sandbox", "--disable-dev-shm-usage"]
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
         try:
             dom, _ = proc.communicate(timeout=120)
@@ -462,3 +464,26 @@ def test_topic_changes_are_saved_as_new_sets_and_never_replace_or_delete():
     assert out["dup"] == [True, "Quantum", 3]
     assert out["afterSwitch"] == "Quantum" and out["cfg"] == [{"topic": "quantum error correction"}]
     assert out["names4"] == ["Default", "Quantum", "Quantum (2)"] and out["deletes"] == []
+
+
+@needs_browser
+def test_schedule_status_next_run_and_late_warning():
+    out = run_in_browser(r"""
+    var f = ScribeApp.fireTime, late = ScribeApp.minutesLate, cron = '30 3 * * 1-5';
+    var d = function (s) { return new Date(s); };
+    OUT.nextMonMorning = f(cron, d('2026-12-21T03:56:00Z'), 1).toISOString();   // Mon, after the time: next is Tue
+    OUT.nextSun = f(cron, d('2026-12-20T20:00:00Z'), 1).toISOString();          // Sun night: Monday
+    OUT.prev = f(cron, d('2026-12-21T03:56:00Z'), -1).toISOString();
+    OUT.list = f('0 5 * * 1,2,3', d('2026-12-23T06:00:00Z'), 1).toISOString();  // Wed after 05:00: next Monday
+    OUT.lateNoRun = late(cron, [], d('2026-12-21T03:56:00Z'), 20);              // 26 minutes late, nothing started
+    OUT.onTime = late(cron, [], d('2026-12-21T03:40:00Z'), 20);                 // only 10 minutes: still within grace
+    OUT.started = late(cron, [{created_at: '2026-12-21T03:41:00Z'}], d('2026-12-21T03:56:00Z'), 20);
+    OUT.yesterdayOnly = late(cron, [{created_at: '2026-12-20T16:57:00Z'}], d('2026-12-21T03:56:00Z'), 20);
+    OUT.weekend = late(cron, [], d('2026-12-20T05:00:00Z'), 20);                // Sunday morning: Friday's slot is long past
+    """)
+    assert out["nextMonMorning"] == "2026-12-22T03:30:00.000Z"
+    assert out["nextSun"] == "2026-12-21T03:30:00.000Z"
+    assert out["prev"] == "2026-12-21T03:30:00.000Z"
+    assert out["list"] == "2026-12-28T05:00:00.000Z"
+    assert out["lateNoRun"] == 26 and out["onTime"] == 0 and out["started"] == 0
+    assert out["yesterdayOnly"] == 26 and out["weekend"] == 0

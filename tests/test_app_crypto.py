@@ -66,6 +66,8 @@ def run_in_browser(cases: dict) -> dict:
         page.write_text(PAGE.format(app=APP.as_uri(), cases=json.dumps(cases)), encoding="utf-8")
         cmd = [BROWSER, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
                f"--user-data-dir={Path(tmp) / 'profile'}", "--virtual-time-budget=8000", "--dump-dom", page.as_uri()]
+        if sys.platform != "win32":                      # CI runners are Linux containers: Chrome needs these there
+            cmd[1:1] = ["--no-sandbox", "--disable-dev-shm-usage"]
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8")
         try:
             dom, _ = proc.communicate(timeout=90)
