@@ -296,6 +296,8 @@ def _cmd_watchdog(args: argparse.Namespace) -> None:
             print(watchdog.uninstall())
         elif args.action == "status":
             print(watchdog.status())
+        elif args.test_popup:
+            print(f"watchdog: {watchdog.demo()}")
         else:
             outcome = watchdog.check(args.repo, assume_yes=args.yes, dry_run=args.dry_run, force=args.force)
             print(f"watchdog: {outcome}")
@@ -350,6 +352,7 @@ def _build_parser() -> argparse.ArgumentParser:
     wd.add_argument("--repo", default=None, metavar="OWNER/NAME", help="your copy of Scribe (found automatically)")
     wd.add_argument("--yes", action="store_true", help="start without asking when today's run is missing")
     wd.add_argument("--dry-run", action="store_true", help="only say what would happen")
+    wd.add_argument("--test-popup", action="store_true", help="show a preview of the popup; starts nothing")
     wd.add_argument("--force", action="store_true", help="treat today as a scheduled day even on a weekend")
     prof = command("profile", _cmd_profile, "Show what Scribe learned about your fields (best-known papers).")
     prof.add_argument("--topic", default=None, metavar="TOPIC", help="only this topic")

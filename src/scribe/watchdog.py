@@ -230,6 +230,18 @@ def check(repo: str | None = None, *, assume_yes: bool = False, dry_run: bool = 
     return "started"
 
 
+def demo(ask=None) -> str:
+    """Show the real popup with sample wording, so you know what to expect. Starts nothing."""
+    ask = ask or popup
+    text = ("TEST: Today's Scribe digest was due at 09:00 but has not started on GitHub.\n\n"
+            "Start it now? It takes about 20-40 minutes, then the digest arrives by email.\n\n"
+            "(This is only a preview: nothing will be started.)")
+    yes = ask(text, "Scribe: start today's digest? (preview)")
+    ask("You pressed Yes. A real check would start the digest now and tell you the email is on its way."
+        if yes else "You pressed No. A real check would leave things as they are.", "Scribe (preview)", False)
+    return "preview-yes" if yes else "preview-no"
+
+
 # ---------------------------------------------------------------------------
 # The Windows task
 # ---------------------------------------------------------------------------

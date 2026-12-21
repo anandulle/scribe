@@ -125,3 +125,10 @@ def test_windows_task_script_is_daily_catches_up_and_escapes_quotes():
     assert r"C:\Users\O''Brien\scribe" in script and "Scribe digest check" in script
     with pytest.raises(cloud.CloudError):
         watchdog.task_script("py", "dir", "ten o'clock")
+
+
+def test_popup_preview_starts_nothing():
+    shown = []
+    assert watchdog.demo(ask=lambda text, title="", ask=True: shown.append((text, ask)) or True) == "preview-yes"
+    assert [a for _, a in shown] == [True, False] and "only a preview" in shown[0][0]
+    assert watchdog.demo(ask=lambda *a, **k: False) == "preview-no"
