@@ -166,6 +166,39 @@
                       kaggle_key: "x", run_time: "09:00", timezone: "UTC", run_days: ["mon"] }, null);
   }
 
+  // ---- when does the schedule fire? (GitHub cron is always UTC) ----
+  function dowSet(field) {
+    var out = {}, parts = String(field || "*").split(",");
+    parts.forEach(function (part) {
+      if (part === "*") { for (var i = 0; i < 7; i++) { out[i] = true; } return; }
+      var m = /^(\d)(?:-(\d))?$/.exec(part);
+      if (!m) { return; }
+      var a = +m[1], b = m[2] === undefined ? a : +m[2];
+      for (var d = a; d <= b; d++) { out[d % 7] = true; }
+    });
+    return out;
+  }
+  function fireTime(cron, now, dir) {                // nearest firing after (dir>0) or at/before (dir<0) `now`; Date or null
+    var p = String(cron || "").trim().split(/\s+/);
+    if (p.length < 5 || !/^\d+$/.test(p[0]) || !/^\d+$/.test(p[1])) { return null; }
+    var dows = dowSet(p[4]), base = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), +p[1], +p[0]);
+    for (var k = 0; k <= 8; k++) {
+      var t = base + dir * k * 86400000, d = new Date(t);
+      if (!dows[d.getUTCDay()]) { continue; }
+      if (dir > 0 ? t > now.getTime() : t <= now.getTime()) { return d; }
+    }
+    return null;
+  }
+  // Is the most recent scheduled time more than `graceMin` minutes ago with no run started since? -> minutes late, else 0
+  function minutesLate(cron, runs, now, graceMin) {
+    var due = fireTime(cron, now, -1);
+    if (!due) { return 0; }
+    var late = (now.getTime() - due.getTime()) / 60000;
+    if (late < graceMin || late > 360) { return 0; }
+    var started = (runs || []).some(function (r) { return new Date(r.created_at).getTime() >= due.getTime() - 120000; });
+    return started ? 0 : Math.round(late);
+  }
+
   // ---- a small GitHub client ------------------------------------------------------------------------------
 
   function GitHub(token) { this.token = String(token || "").trim(); this.scopes = null; }
@@ -258,6 +291,9 @@
     var sv = await gh.request("GET", "/repos/" + repo + "/actions/variables/" + SETS_VARIABLE, { ok: [200, 404] });
     info.sets = null;
     if (sv.status === 200 && sv.data) { try { info.sets = JSON.parse(sv.data.value); } catch (e) { info.sets = null; } }
+    var wr = await gh.request("GET", "/repos/" + repo + "/actions/workflows/" + WORKFLOW_FILE + "/runs",
+                              { ok: [200, 404], params: { per_page: 5 } });
+    info.runs = (wr.status === 200 && wr.data && wr.data.workflow_runs) || [];
     info.configured = info.missing.length === 0;
     return info;
   }
@@ -488,7 +524,7 @@
   root.ScribeApp = {
     GitHub: GitHub, CloudError: CloudError, buildConfig: buildConfig, problems: problems, inspect: inspect,
     launch: launch, runStatus: runStatus, savedAnswers: savedAnswers, normList: normList,
-    SECRET_NAMES: SECRET_NAMES, MAX_TOPICS: MAX_TOPICS,
+    SECRET_NAMES: SECRET_NAMES, MAX_TOPICS: MAX_TOPICS, fireTime: fireTime, minutesLate: minutesLate,
     _setSleep: function (fn) { sleep = fn; }           // tests only
   };
 
@@ -584,6 +620,17 @@
     if (tsum.active) { rows.push(["Topic set in use", tsum.active + " (" + Object.keys(tsum.sets).length + " saved)"]); }
     rows.push(["Following", topics.length ? topics.join("; ") : "(see your copy of Scribe on GitHub)"]);
     rows.push(["Runs", a.when || (info.cron ? "cron " + info.cron + " (UTC)" : "on a schedule")]);
+    var now = new Date(), nx = fireTime(info.cron, now, 1), fmt = { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
+    if (nx) { rows.push(["Next scheduled run", nx.toLocaleString([], fmt) + " (your time)"]); }
+    var kinds = { schedule: "scheduled", workflow_dispatch: "started by hand" }, runs = info.runs || [];
+    if (runs.length) {
+      var r0 = runs[0];
+      rows.push(["Latest run", new Date(r0.created_at).toLocaleString([], fmt) + ", " + (kinds[r0.event] || r0.event) + ", " +
+                 (r0.status === "completed" ? (r0.conclusion || "done") : r0.status)]);
+    } else { rows.push(["Latest run", "none yet"]); }
+    var late = minutesLate(info.cron, runs, now, 20);
+    if (late) { rows.push(["⚠ Late", "Today's scheduled run has not started, " + late + " minutes after its time. GitHub sometimes delays scheduled runs; " +
+                           "press Run now to start it yourself."]); }
     rows.push(["Digest goes to", a.email_to || "the address you saved"]);
     rows.push(["Your copy", info.repo]);
     rows.forEach(function (row) {
