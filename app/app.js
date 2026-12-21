@@ -793,7 +793,14 @@
   function goSetup() { if (location.hash !== "#setup") { location.hash = "#setup"; } else { route(); } }
   function setView(which) {                              // landing | setup | dash: exactly one is shown
     ui.view = which === "landing" ? "setup" : which;     // where say() writes: the setup page's boxes unless on the dashboard
-    document.body.classList.toggle("dashmode", which === "dash");
+    document.body.classList.toggle("dashmode", which !== "landing");
+    var ready0 = !!(ui.info && ui.info.configured), shell = which === "dash" ? $("dash_shell") : $("setup_shell");
+    if (which !== "landing" && shell) {                  // the same sidebar follows the user from page to page
+      var sb = $("sidebar"); if (sb.parentNode !== shell) { shell.insertBefore(sb, shell.firstChild); }
+      shell.classList.toggle("noside", !ready0);
+    }
+    markSide(which);
+    if (which !== "landing") { Array.prototype.forEach.call(document.querySelectorAll("#setupview .reveal"), function (el) { el.classList.add("in"); }); }
     show("back_dash", !!(ui.info && ui.info.configured));
     show("landing", which === "landing"); show("setupview", which === "setup"); show("dashview", which === "dash");
     var navb = $("nav_setup");
@@ -802,6 +809,10 @@
       navb.textContent = ready ? "My dashboard" : "Set up Scribe"; navb.setAttribute("href", ready ? "#dashboard" : "#setup");
       navb.classList.toggle("hidden", which !== "landing");
     }
+  }
+  function markSide(which) {
+    var on = which === "dash" ? "side_over" : which === "setup" ? (ui.view === "topics" ? "side_topics" : "side_accounts") : "";
+    ["side_over", "side_topics", "side_accounts"].forEach(function (id) { $(id).classList.toggle("on", id === on); });
   }
   function route() {
     var h = location.hash, ready = !!(ui.info && ui.info.configured);
@@ -853,6 +864,22 @@
     $("dt_last").textContent = r0 ? new Date(r0.created_at).toLocaleString([], dfmt) : "No runs yet";
     $("dt_last_note").textContent = r0 ? (r0.status === "completed" ? (r0.conclusion === "success" ? "Finished and emailed" : r0.conclusion === "failure" ? "Failed" : (r0.conclusion || "done")) : "In progress") +
       " \u00b7 " + (r0.event === "schedule" ? "scheduled" : "started by hand") : "";
+    var ok = runs.filter(function (r) { return r.status === "completed" && r.conclusion === "success"; }).length, fin = runs.filter(function (r) { return r.status === "completed"; });
+    $("st_rate").textContent = fin.length ? ok + " of " + fin.length : "\u2014";
+    $("st_rate_note").textContent = fin.length ? "of your last runs finished and emailed" : "No finished runs yet";
+    var mins = fin.filter(function (r) { return r.conclusion === "success" && r.run_started_at && r.updated_at; }).map(function (r) { return (Date.parse(r.updated_at) - Date.parse(r.run_started_at)) / 60000; });
+    $("st_time").textContent = mins.length ? Math.round(mins.reduce(function (x, y) { return x + y; }, 0) / mins.length) + " min" : "\u2014";
+    $("st_time_note").textContent = mins.length ? "from start to the email" : "Shown after a run finishes";
+    $("st_top").textContent = "Top " + (a.top_n || 3) + " papers";
+    $("st_top_note").textContent = "chosen from the last " + (a.max_age_days === undefined ? 3 : a.max_age_days) + " days of new papers";
+    var kv = $("dash_kv"); kv.textContent = "";
+    [["Schedule", a.when || (info.cron ? "cron " + info.cron + " (UTC)" : "on a schedule")],
+     ["Digest sent from", a.email_from || "your saved Gmail"], ["Digest sent to", a.email_to || "your saved address"],
+     ["Topic set", currentSets(info).active || "main"], ["Learns your field", a.use_profile === false ? "off" : "on"],
+     ["Your copy", info.repo]].forEach(function (row) {
+      var d = document.createElement("div"), dt = document.createElement("dt"), dd = document.createElement("dd");
+      dt.textContent = row[0]; dd.textContent = row[1]; d.appendChild(dt); d.appendChild(dd); kv.appendChild(d);
+    });
     $("dt_to").textContent = a.email_to || "Your saved address";
     $("dt_to_note").textContent = "Reader\u2019s Digest, top papers with short summaries";
     var chips = $("dash_chips"), items = (a.topics || []).concat(a.questions || []);
@@ -943,7 +970,11 @@
   }
 
   function showView(name) {
-    ui.view = name; setView("setup"); dock("setupview_dock");
+    ui.view = name; setView("setup"); ui.view = name; markSide("setup"); dock("setupview_dock");
+    var ready1 = !!(ui.info && ui.info.configured);
+    show("connect", !ready1);
+    $("start").textContent = !ready1 ? "Set up Scribe" : name === "topics" ? "My topics" : "Accounts & schedule";
+    Array.prototype.forEach.call(document.querySelectorAll("#setupview .sub, #setupview .pagehead"), function (el) { el.classList.toggle("hidden", ready1); });
     show("view_setup", name === "setup"); show("view_topics", name === "topics");
     if (name === "setup") { showStep(0); }
     show("saved", false); show("form", true); show("intro", false);
@@ -1334,7 +1365,7 @@
     stepNow = Math.max(0, Math.min(STEPS.length - 1, n));
     var bar = $("stepbar"); bar.textContent = "";
     STEPS.forEach(function (st, i) {
-      var sec = st[1](); if (sec) { sec.classList.toggle("hidden", i !== stepNow); }
+      var sec = st[1](); if (sec) { sec.classList.toggle("hidden", i !== stepNow); if (i === stepNow) { sec.classList.add("in"); } }
       var li = document.createElement("li"), b = document.createElement("b");
       li.className = i === stepNow ? "on" : i < stepNow ? "done" : "";
       b.textContent = i < stepNow ? "\u2713" : String(i + 1); li.appendChild(b); li.appendChild(document.createTextNode(st[0])); bar.appendChild(li);
@@ -1363,7 +1394,7 @@
   $("dash_accounts").onclick = function () { showView("setup"); };
   $("side_topics").onclick = function () { $("btn_topics").onclick(); };
   $("side_accounts").onclick = function () { showView("setup"); };
-  $("side_over").onclick = function () { window.scrollTo({ top: 0, behavior: "smooth" }); };
+  $("side_over").onclick = function () { showDash(); };
   $("side_runs").onclick = function () { $("runs_card").scrollIntoView({ behavior: "smooth", block: "center" }); };
   $("side_out").onclick = function () { $("hdr_signout").onclick(); };
 

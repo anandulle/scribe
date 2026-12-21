@@ -259,6 +259,32 @@
   .yamlbox { margin:10px 0; } .yamlbox summary { cursor:pointer; font-weight:600; } #yaml_prev { background:#0f1630; color:#cfe0ff; padding:14px 16px; border-radius:12px; overflow:auto; max-height:360px; font-size:13px; line-height:1.5; }
   .stepbar { list-style:none; display:flex; gap:8px; padding:0; margin:0 0 14px; flex-wrap:wrap; } .stepbar li { display:flex; align-items:center; gap:8px; font-size:13px; color:#6a7390; padding:6px 12px; border-radius:99px; background:rgba(120,130,160,.12); }
   .stepbar li b { width:20px; height:20px; border-radius:50%; display:grid; place-items:center; font-size:12px; background:#cfd5e6; color:#1d2433; } .stepbar li.on { color:#1d2433; background:#e1e9ff; font-weight:600; } .stepbar li.on b { background:#2f5bea; color:#fff; } .stepbar li.done b { background:#1a7f4b; color:#fff; }
+
+  /* one theme for every signed-in page */
+  #setupview { min-height:100vh; color:#e9edf8; background:
+      radial-gradient(900px 500px at 85% -10%, rgba(79,139,255,.28), transparent 60%),
+      radial-gradient(700px 480px at -10% 40%, rgba(55,230,176,.16), transparent 60%), #0a0f1e;
+    --ink:#e9edf8; --muted:#97a3c0; --line:rgba(255,255,255,.13); --card:rgba(255,255,255,.06); --accent:#6f9dff; --ok:#37e6b0; --bad:#ff8d8d; --warn:#ffb24a; }
+  body.dashmode { background:#0a0f1e; } #view_setup section.more h2 span.n, #check h2 span.n { display:none; }
+  .dash-shell main { max-width:none; margin:0; padding:0; }
+  .dash-shell.noside { grid-template-columns:1fr; max-width:820px; } .dash-shell.noside .side { display:none; }
+  #setupview section { backdrop-filter:blur(10px); }
+  #setupview input[type=text], #setupview input[type=email], #setupview input[type=password], #setupview input[type=number], #setupview input[type=time], #setupview textarea { background:rgba(255,255,255,.07); color:#fff; border-color:rgba(255,255,255,.16); }
+  #setupview ::placeholder { color:#7885a6; }
+  #setupview button.secondary { background:rgba(255,255,255,.09); color:#e9edf8; border:1px solid rgba(255,255,255,.14); }
+  #setupview button:not(.secondary):not(.linkbtn):not(.side button) { color:#0a0f1e; background:linear-gradient(135deg,var(--glow2),var(--glow1)); }
+  #setupview .start { font-size:17px; border-radius:99px; }
+  #setupview .ask { background:rgba(255,178,74,.12); border-color:rgba(255,178,74,.5); } #setupview .saved { background:rgba(55,230,176,.1); border-color:rgba(55,230,176,.45); }
+  #setupview .pill { background:rgba(255,255,255,.1); } #setupview .pill.ok { background:rgba(55,230,176,.18); color:#37e6b0; }
+  #setupview .filebtn { color:#8fb3ff; } #setupview .stepbar li { background:rgba(255,255,255,.07); color:#97a3c0; } #setupview .stepbar li b { background:rgba(255,255,255,.16); color:#fff; }
+  #setupview .stepbar li.on { background:rgba(79,139,255,.22); color:#fff; } #setupview .stepbar li.on b { background:#4f8bff; } #setupview .stepbar li.done b { background:#1db37d; }
+  #setupview h2.app-title { color:#fff; } #setupview .privacy, #setupview .hint, #setupview .sub { color:#97a3c0; } #setupview details summary { color:#8fb3ff; }
+  #setupview .readylist li { color:#cdd6ec; } #setupview .msg { color:#cdd6ec; } #setupview .msg.ok { color:#37e6b0; } #setupview .msg.bad { color:#ff8d8d; }
+  .kv { margin:0; display:grid; gap:10px; } .kv div { display:flex; justify-content:space-between; gap:14px; border-bottom:1px solid rgba(255,255,255,.08); padding-bottom:8px; }
+  .kv dt { color:#8f9bb8; font-size:14px; } .kv dd { margin:0; text-align:right; font-weight:600; color:#fff; font-size:14px; word-break:break-word; }
+  .wb { display:grid; grid-template-columns:150px 1fr 28px; gap:10px; align-items:center; margin:8px 0; font-size:14px; color:#cdd6ec; }
+  .wb i { height:9px; border-radius:99px; background:rgba(255,255,255,.1); position:relative; overflow:hidden; } .wb i::after { content:""; position:absolute; inset:0 auto 0 0; width:var(--w); background:linear-gradient(90deg,var(--glow1),var(--glow2)); border-radius:99px; }
+  .wb em { font-style:normal; text-align:right; color:#8f9bb8; }
 </style>
 </head>
 <body>
@@ -374,8 +400,8 @@
 </div><!-- /landing -->
 
 <div id="dashview" class="hidden">
-<div class="dash-shell">
-  <aside class="side" aria-label="Dashboard">
+<div class="dash-shell" id="dash_shell">
+  <aside class="side" id="sidebar" aria-label="Dashboard">
     <div class="me"><b id="side_av">?</b><span id="side_name"></span></div>
     <button class="on" id="side_over">Overview</button>
     <button id="side_topics">My topics</button>
@@ -396,6 +422,11 @@
       <div class="glass tile"><small>Last run</small><b id="dt_last">&nbsp;</b><span id="dt_last_note"></span></div>
       <div class="glass tile"><small>Goes to</small><b id="dt_to">&nbsp;</b><span id="dt_to_note"></span></div>
     </div>
+    <div class="tiles">
+      <div class="glass tile"><small>Success rate</small><b id="st_rate">&nbsp;</b><span id="st_rate_note"></span></div>
+      <div class="glass tile"><small>Typical run time</small><b id="st_time">&nbsp;</b><span id="st_time_note"></span></div>
+      <div class="glass tile"><small>Each digest</small><b id="st_top">&nbsp;</b><span id="st_top_note"></span></div>
+    </div>
     <div id="dash_dock"></div>
     <div id="dash_msg" class="msg"></div>
     <div class="cols">
@@ -411,12 +442,27 @@
         <p class="hint"><a id="dash_repo" href="https://github.com/" target="_blank" rel="noopener noreferrer">Open all runs on GitHub</a></p>
       </section>
     </div>
+    <div class="cols">
+      <section class="glass">
+        <h2>Settings at a glance</h2>
+        <dl class="kv" id="dash_kv"></dl>
+      </section>
+      <section class="glass">
+        <h2>How papers are ranked</h2>
+        <div class="wb"><span>Relevance to your topic</span><i style="--w:35%"></i><em>35</em></div>
+        <div class="wb"><span>Journal quality</span><i style="--w:20%"></i><em>20</em></div>
+        <div class="wb"><span>Importance</span><i style="--w:15%"></i><em>15</em></div>
+        <div class="wb"><span>Author track record</span><i style="--w:15%"></i><em>15</em></div>
+        <div class="wb"><span>Citations</span><i style="--w:15%"></i><em>15</em></div>
+        <p class="hint">Weights in percent. Four sources are searched: PubMed, Europe PMC, OpenAlex, arXiv. The top papers are summarised by Qwen3-30B on a free Kaggle GPU.</p>
+      </section>
+    </div>
   </main>
 </div>
 </div>
 <div id="setupview" class="hidden">
-<div class="app-wrap">
-<main id="app">
+<div class="dash-shell noside" id="setup_shell">
+<main id="app" class="dmain">
   <p class="hint"><a id="back_dash" class="hidden" href="#dashboard">&larr; Back to my dashboard</a></p>
   <h2 class="app-title reveal" id="start">Set up Scribe</h2>
   <p class="sub reveal">Two short pages: connect your accounts once, then say what you want to follow.</p>
