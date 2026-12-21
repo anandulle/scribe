@@ -1,0 +1,14 @@
+# Temporary probe: checks that GitHub fires scheduled (cron) workflows for this repository.
+# It only prints one line. Safe to delete once the daily digest's own schedule is confirmed.
+name: cron-probe
+on:
+  schedule:
+    - cron: "9 4 21 12 *"       # 04:09 UTC on 21 Dec = 09:39 IST, fires once
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "cron fired - event=${{ github.event_name }} at $(date -u +%FT%TZ)"
