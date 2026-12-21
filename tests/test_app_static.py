@@ -72,7 +72,7 @@ def test_no_unsafe_dom_or_logging(name):
         assert bad not in text, f"{name} uses {bad}"
     assert not re.search(r"console\.\w+\(", text), f"{name} writes to the console"
     assert "http://" not in text
-    assert set(re.findall(r"https://[\w.-]+", text)) <= {"https://api.github.com", "https://github.com"}
+    assert set(re.findall(r"https://[\w.-]+", text)) <= {"https://api.github.com", "https://github.com", "https://www.ebi.ac.uk", "https://doi.org", "https://pubmed.ncbi.nlm.nih.gov"}
 
 
 def test_every_id_the_script_uses_exists_in_the_page():

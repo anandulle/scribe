@@ -561,25 +561,90 @@
   }
 
   // ---- the token: this tab only, unless "Remember on this device" is ticked ----
+  // The token lives in this tab only (sessionStorage). To stay signed in on this device it is also kept LOCKED:
+  // encrypted with a PIN (PBKDF2-SHA256, 310 000 rounds -> AES-256-GCM). The PIN itself is never stored, five wrong
+  // PINs erase the locked copy, and Sign out only locks again, so signing back in needs the PIN, not the token.
+  var VAULT_KEY = "scribe_vault_v1", PIN_TRIES = 5;
   function getToken() {
-    try { return sessionStorage.getItem(TOKEN_KEY) || localStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; }
+    try { return sessionStorage.getItem(TOKEN_KEY) || ""; } catch (e) { return ""; }
   }
-  function keepToken(token, remember) {
+  function hasVault() { try { return !!localStorage.getItem(VAULT_KEY); } catch (e) { return false; } }
+  function b64(buf) { var a = new Uint8Array(buf), s2 = ""; for (var i = 0; i < a.length; i++) { s2 += String.fromCharCode(a[i]); } return btoa(s2); }
+  function unb64(t) { var s2 = atob(t), a = new Uint8Array(s2.length); for (var i = 0; i < s2.length; i++) { a[i] = s2.charCodeAt(i); } return a; }
+  async function pinKey(pin, salt) {
+    var base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveKey"]);
+    return crypto.subtle.deriveKey({ name: "PBKDF2", salt: salt, iterations: 310000, hash: "SHA-256" }, base,
+                                   { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
+  }
+  async function lockToken(token, pin) {
+    var salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
+    var ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, await pinKey(pin, salt), new TextEncoder().encode(token));
+    localStorage.setItem(VAULT_KEY, JSON.stringify({ v: 1, salt: b64(salt), iv: b64(iv), ct: b64(ct), left: PIN_TRIES }));
+  }
+  async function unlockToken(pin) {          // returns the token, or "" for a wrong PIN
+    var v = JSON.parse(localStorage.getItem(VAULT_KEY));
+    try {
+      var pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(v.iv) }, await pinKey(pin, unb64(v.salt)), unb64(v.ct));
+      v.left = PIN_TRIES; localStorage.setItem(VAULT_KEY, JSON.stringify(v));
+      return new TextDecoder().decode(pt);
+    } catch (e) {
+      v.left = (v.left || PIN_TRIES) - 1;
+      if (v.left <= 0) { localStorage.removeItem(VAULT_KEY); } else { localStorage.setItem(VAULT_KEY, JSON.stringify(v)); }
+      return "";
+    }
+  }
+  function vaultLeft() { try { return JSON.parse(localStorage.getItem(VAULT_KEY)).left; } catch (e) { return 0; } }
+  async function keepToken(token, remember, pin) {
     try {
       sessionStorage.setItem(TOKEN_KEY, token);
-      if (remember) { localStorage.setItem(TOKEN_KEY, token); } else { localStorage.removeItem(TOKEN_KEY); }
-      return !remember || localStorage.getItem(TOKEN_KEY) === token;
-    } catch (e) { return false; }       // storage blocked: the token then lives only until this tab is closed
+      localStorage.removeItem(TOKEN_KEY);               // the old plain-text copy, if an earlier version left one
+      if (remember && pin) { await lockToken(token, pin); return true; }
+      if (!remember) { localStorage.removeItem(VAULT_KEY); }
+      return !remember;
+    } catch (e) { return false; }                       // storage blocked: the token lives only until this tab closes
   }
-  function forgetToken() {
-    try { sessionStorage.removeItem(TOKEN_KEY); localStorage.removeItem(TOKEN_KEY); } catch (e) { /* nothing to do */ }
-    $("token").value = ""; $("remember").checked = true;
+  // Sign out: forget the session, keep the locked copy. "Forget this device" erases that too.
+  function forgetToken(wipe) {
+    try {
+      sessionStorage.removeItem(TOKEN_KEY); localStorage.removeItem(TOKEN_KEY);
+      if (wipe) { localStorage.removeItem(VAULT_KEY); }
+    } catch (e) { /* nothing to do */ }
+    $("token").value = ""; $("pin1").value = ""; $("remember").checked = true;
     show("token_box", true); show("btn_connect", true); show("btn_forget", false);
     headerUser("");
     ui.info = null; ui.login = "";
     show("who", false); show("saved", false); show("form", false); show("run_box", false);
-    say("Your token was removed from this browser.", "ok");
+    heroState(); loadPapers();
+    say(wipe ? "This device was forgotten. You will need your token once to sign in again."
+             : "Signed out. Use Sign in and your PIN to come back; no token needed.", "ok");
   }
+
+  // ---- the sign-in screen (PIN), the same one everywhere ----
+  function openLock() {
+    $("pin_in").value = ""; $("pin_msg").textContent = ""; show("lock", true);
+    setTimeout(function () { $("pin_in").focus(); }, 60);
+  }
+  async function doUnlock() {
+    var pin = $("pin_in").value;
+    if (!pin) { return; }
+    $("pin_go").disabled = true; $("pin_msg").className = "msg"; $("pin_msg").textContent = "Checking…";
+    var token = await unlockToken(pin);
+    $("pin_go").disabled = false;
+    if (!token) {
+      $("pin_msg").className = "msg bad";
+      $("pin_msg").textContent = hasVault() ? "That PIN is not right. " + vaultLeft() + " tries left." :
+        "Too many wrong tries, so the locked token was erased. Paste your GitHub token once to sign in again.";
+      if (!hasVault()) { show("lock", false); goSetup(); }
+      return;
+    }
+    try { sessionStorage.setItem(TOKEN_KEY, token); } catch (e) { /* tab only */ }
+    show("lock", false); $("pin_in").value = "";
+    connect();
+  }
+  $("pin_go").onclick = doUnlock;
+  $("pin_in").onkeydown = function (ev) { if (ev.key === "Enter") { doUnlock(); } };
+  $("pin_close").onclick = function () { show("lock", false); };
+  $("pin_forget").onclick = function () { forgetToken(true); show("lock", false); goSetup(); };
 
   function fillForm(a) {
     a = a || {};
@@ -667,13 +732,14 @@
     $("hdr_name").textContent = login || ""; $("hdr_avatar").textContent = login ? login.charAt(0) : "?";
   }
   $("hdr_signin").onclick = function () {
+    if (hasVault()) { openLock(); return; }
     goSetup();
     setTimeout(function () {
       $("connect").scrollIntoView({ behavior: "smooth", block: "center" });
       var t = $("token"); if (t && !t.closest(".hidden")) { t.focus({ preventScroll: true }); }
     }, 120);
   };
-  $("hdr_signout").onclick = function () { forgetToken(); window.scrollTo({ top: 0, behavior: "smooth" }); };
+  $("hdr_signout").onclick = function () { forgetToken(false); window.scrollTo({ top: 0, behavior: "smooth" }); };
 
   // ---- two views in one page: the landing page, and the setup (#setup) ----
   function goSetup() { if (location.hash !== "#setup") { location.hash = "#setup"; } else { route(); } }
@@ -779,18 +845,21 @@
 
   async function connect() {
     var token = $("token").value.trim() || getToken();
+    if (!token && hasVault()) { openLock(); return; }
     if (!token) { say("Paste your GitHub token first (step 1).", "bad"); return; }
+    var pin = $("pin1").value, fresh = !!$("token").value.trim();
+    if (fresh && $("remember").checked && pin.length < 6) { say("Choose a PIN of at least 6 characters, so you can sign in later without the token.", "bad"); return; }
     setBusy(true); say("Checking GitHub…", "");
     try {
       var gh = new GitHub(token);
       ui.login = await gh.user();
-      var kept = keepToken(token, $("remember").checked);
-      $("token").value = "";
+      var kept = fresh ? await keepToken(token, $("remember").checked, pin) : true;
+      $("token").value = ""; $("pin1").value = "";
       ui.info = await inspect(gh, ui.login);
       $("who").textContent = "Signed in to GitHub as " + ui.login + "." + (kept ? "" : $("remember").checked ?
-        " Your browser would not save the token (private window, or storage blocked), so you will be asked again next time." : "");
+        " Your browser would not save the locked token (private window, or storage blocked), so you will be asked again next time." : "");
       show("who", true); show("token_box", false); show("btn_connect", false); show("btn_forget", true);
-      headerUser(ui.login);
+      headerUser(ui.login); heroState(); loadPapers();
       fillForm(ui.info.answers);
       markSaved(ui.info);
       if (ui.info.configured) {
@@ -865,7 +934,7 @@
   }
 
   $("btn_connect").onclick = connect;
-  $("btn_forget").onclick = forgetToken;
+  $("btn_forget").onclick = function () { forgetToken(false); };
   $("btn_full").onclick = onFull;
   $("btn_run_saved").onclick = function () { return run({ update: false, smoke: false }); };
   $("btn_change").onclick = function () { showView("setup"); };
@@ -1038,8 +1107,45 @@
 
   loadFile("file_topics", "topics", "topics");
   loadFile("file_papers", "my_papers", "papers");
-  if (typeof window !== "undefined") { window.__scribeParseUpload = parseUpload; }
+  if (typeof window !== "undefined") { window.__scribeParseUpload = parseUpload; window.__scribeVault = { lock: lockToken, unlock: unlockToken, has: hasVault, left: vaultLeft }; }
+
+  // ---- the hero: real, current papers, and a Run button once signed in ----
+  function heroState() {
+    var on = !!ui.login;
+    show("hero_run", on); show("hero_setup", !on);
+    $("hero_setup").textContent = hasVault() ? "Sign in" : "Set up Scribe";
+  }
+  $("hero_setup").onclick = function (ev) { if (hasVault() && !ui.login) { ev.preventDefault(); openLock(); } };
+  $("hero_run").onclick = function () { goSetup(); setTimeout(function () { if (ui.info && ui.info.configured) { run({ update: false, smoke: false }); } }, 200); };
+
+  var papersFor = "";
+  async function loadPapers() {
+    var topic = "";
+    try { var a = (ui.info && ui.info.answers) || {}; topic = ((a.topics || [])[0] || "").replace(/["()\[\]:]/g, " ").trim(); } catch (e) { topic = ""; }
+    if (papersFor === "x" + topic) { return; }
+    papersFor = "x" + topic;
+    var d2 = new Date(), d1 = new Date(d2.getTime() - 30 * 86400000), iso = function (d) { return d.toISOString().slice(0, 10); };
+    var q = "HAS_ABSTRACT:y AND FIRST_PDATE:[" + iso(d1) + " TO " + iso(d2) + "]" + (topic ? " AND (" + topic + ")" : " AND OPEN_ACCESS:y") + " sort_cited:y";
+    try {
+      var r = await fetch("https://www.ebi.ac.uk/europepmc/webservices/rest/search?format=json&resultType=lite&pageSize=3&query=" + encodeURIComponent(q));
+      if (!r.ok) { throw new Error("status " + r.status); }
+      var list = ((await r.json()).resultList || {}).result || [];
+      list.slice(0, 3).forEach(function (p, i) {
+        var el = $("rp" + (i + 1)); if (!el) { return; }
+        var link = p.doi ? "https://doi.org/" + p.doi : (p.pmid ? "https://pubmed.ncbi.nlm.nih.gov/" + p.pmid + "/" : "");
+        if (!/^https:\/\/(doi\.org|pubmed\.ncbi\.nlm\.nih\.gov)\//.test(link)) { link = ""; }
+        el.querySelector("small").textContent = (p.journalTitle || "New paper") + " \u00b7 " + (p.firstPublicationDate || p.pubYear || "");
+        el.querySelector("b").textContent = String(p.title || "").replace(/\.$/, "");
+        el.querySelector("p").textContent = (p.authorString || "").replace(/\.$/, "");
+        el.querySelector("em").textContent = p.citedByCount ? "\u2605 cited " + p.citedByCount + " times already" : "\u2605 just published";
+        if (link) { el.href = link; } else { el.removeAttribute("href"); }
+      });
+      $("rp_note").textContent = topic ? "Real papers on \u201c" + topic + "\u201d, live from Europe PMC" : "Real recent papers, live from Europe PMC";
+    } catch (e) { $("rp_note").textContent = "Could not load live papers just now"; papersFor = ""; }
+  }
 
   fillForm(null);
-  if (getToken()) { connect(); }
+  try { var legacy = localStorage.getItem(TOKEN_KEY); if (legacy && !hasVault()) { sessionStorage.setItem(TOKEN_KEY, legacy); } localStorage.removeItem(TOKEN_KEY); } catch (e) { /* storage blocked */ }
+  heroState(); loadPapers();
+  if (getToken()) { connect(); } else if (hasVault()) { openLock(); }
 })(typeof window !== "undefined" ? window : this);

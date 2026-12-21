@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://api.github.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src https://api.github.com https://www.ebi.ac.uk; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <title>Scribe setup</title>
 <style>
@@ -191,10 +191,34 @@
     .blob, .brand i, .eyebrow::before, .shimmer, .card3, .marquee, .cue::after, .hero .rise { animation:none !important; }
     .reveal { transform:none; } .card3 { transform:rotate(var(--r)) !important; } .step4:hover { transform:none; }
   }
+
+  .card3 { text-decoration:none; display:block; }
+  .card3 b { display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
+  .card3 p { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .card3:hover { box-shadow:0 18px 50px rgba(0,0,0,.35); }
+  .lock { position:fixed; inset:0; z-index:100; display:grid; place-items:center; padding:20px; background:rgba(8,12,28,.72); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px); }
+  .lock-card { width:min(400px,100%); padding:30px 28px; border-radius:22px; background:rgba(255,255,255,.97); color:#12182b; text-align:center; box-shadow:0 30px 90px rgba(0,0,0,.5); animation:lockin .45s cubic-bezier(.2,.8,.2,1) both; }
+  .lock-card h2 { margin:.3em 0 .2em; font-family:var(--serif); }
+  .lock-card input { text-align:center; font-size:18px; letter-spacing:.2em; margin:10px 0; }
+  .lock-card button.btn-main { width:100%; border-radius:99px; padding:12px; }
+  .lock-logo { display:inline-flex; align-items:center; gap:8px; font-family:var(--serif); font-size:20px; }
+  .linkbtn { background:none; border:0; padding:0; color:#3b5bdb; text-decoration:underline; cursor:pointer; font:inherit; box-shadow:none; }
+  @keyframes lockin { from { opacity:0; transform:translateY(24px) scale(.97); } to { opacity:1; transform:none; } }
 </style>
 </head>
 <body>
 <div id="progress" aria-hidden="true"></div>
+<div id="lock" class="lock hidden" role="dialog" aria-modal="true" aria-labelledby="lock_title">
+  <div class="lock-card">
+    <b class="lock-logo"><i></i>Scribe</b>
+    <h2 id="lock_title">Welcome back</h2>
+    <p class="hint">Enter your PIN to sign in. Your GitHub token stays locked on this device, so you never paste it again.</p>
+    <input type="password" id="pin_in" autocomplete="current-password" spellcheck="false" placeholder="PIN">
+    <button id="pin_go" class="btn-main">Sign in</button>
+    <div id="pin_msg" class="msg"></div>
+    <p class="hint"><button id="pin_forget" class="linkbtn">Forget this device</button> &middot; <button id="pin_close" class="linkbtn">Not now</button></p>
+  </div>
+</div>
 <header class="site" id="top">
   <a class="brand" href="#top"><i></i>Scribe</a>
   <nav aria-label="Sections"><a href="#how">How it works</a><a href="#pipeline">The pipeline</a><a href="#ranking">How papers are ranked</a><a href="https://github.com/anandulle/scribe" target="_blank" rel="noopener noreferrer">GitHub</a></nav>
@@ -215,16 +239,17 @@
       <h1 class="rise" style="--d:120ms">The best new papers in your field, <span class="shimmer">in one email a day.</span></h1>
       <p class="lead rise" style="--d:240ms">Tell Scribe what you follow, in any field. It searches four paper databases, learns the landmark work in your area, ranks what is new, and has an AI write plain-language summaries of the best few.</p>
       <div class="cta rise" style="--d:360ms">
-        <a class="btn-lg btn-main" href="#setup">Set up Scribe</a>
+        <button class="btn-lg btn-main hidden" id="hero_run">&#9654; Run my digest now</button>
+        <a class="btn-lg btn-main" id="hero_setup" href="#setup">Set up Scribe</a>
         <a class="btn-lg btn-ghost" href="#pipeline">See the whole pipeline</a>
       </div>
       <div class="trust rise" style="--d:480ms"><span>Your keys are encrypted in your browser</span><span>Runs on your own GitHub</span><span>Change topics any time</span></div>
     </div>
-    <div class="stack" aria-hidden="true">
-      <div class="card3 c1"><small>Example &middot; top pick</small><b>A new method builds on a landmark paper in your field</b><p>Plain-language summary of what was done, what it found and why it matters.</p><em>&#9733; cites a landmark</em></div>
-      <div class="card3 c2"><small>Example &middot; key author</small><b>Fresh result from a researcher you follow</b><p>Scribe notices authors who keep publishing on your topic.</p><em>&#9733; key author on topic</em></div>
-      <div class="card3 c3"><small>Example &middot; from a top journal</small><b>New study in a core venue for your field</b><p>Short summary, link, and why it stands out.</p><em>&#9733; core journal</em></div>
-      <span class="note">Illustration only</span>
+    <div class="stack" id="rp_stack">
+      <a class="card3 c1" id="rp1" target="_blank" rel="noopener noreferrer"><small>Loading a real paper&hellip;</small><b>Fetching today&rsquo;s papers</b><p>&nbsp;</p><em></em></a>
+      <a class="card3 c2" id="rp2" target="_blank" rel="noopener noreferrer"><small>&nbsp;</small><b>&nbsp;</b><p>&nbsp;</p><em></em></a>
+      <a class="card3 c3" id="rp3" target="_blank" rel="noopener noreferrer"><small>&nbsp;</small><b>&nbsp;</b><p>&nbsp;</p><em></em></a>
+      <span class="note" id="rp_note">Real papers, live from Europe PMC</span>
     </div>
   </div>
   <div class="cue" aria-hidden="true"></div>
@@ -312,7 +337,9 @@
     </ol>
     <label for="token">GitHub token</label>
     <input type="password" id="token" autocomplete="off" spellcheck="false">
-    <label class="check"><input type="checkbox" id="remember" checked><span>Keep me signed in on this device, so you are not asked again. Untick this on a shared computer: then the token is forgotten when you close the tab. <b>Sign out</b> removes it any time.</span></label>
+    <label class="check"><input type="checkbox" id="remember" checked><span>Keep me signed in on this device. The token is locked with a PIN you choose now, so next time you only type the PIN, never the token. Untick this on a shared computer: then the token is forgotten when you close the tab.</span></label>
+    <div id="pin_new"><label for="pin1">Choose a PIN (6 or more characters)</label>
+    <input type="password" id="pin1" autocomplete="new-password" spellcheck="false" minlength="6"></div>
     <p class="privacy">The token is only ever sent to github.com, to set up your copy of Scribe and check its progress. Your Gmail password and Kaggle key are encrypted in this page before they are sent, and are never shown again.</p>
     </div>
     <div class="actions">
