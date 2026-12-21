@@ -620,10 +620,24 @@
   }
 
   // ---- the sign-in screen (PIN), the same one everywhere ----
-  function openLock() {
-    $("pin_in").value = ""; $("pin_msg").textContent = ""; show("lock", true);
-    setTimeout(function () { $("pin_in").focus(); }, 60);
+  function openLock(why) {
+    var pin = hasVault();
+    $("pin_in").value = ""; $("pin_msg").textContent = "";
+    $("lock_title").textContent = why ? "Sign in to read this paper" : (pin ? "Welcome back" : "Sign in");
+    $("lock_why").textContent = (why ? "Papers open after you sign in (single sign-on for your own Scribe). " : "") +
+      (pin ? "Enter your PIN. Your GitHub token stays locked on this device, so you never paste it again." :
+             "Sign in once with your GitHub token and choose a PIN; after that you only type the PIN.");
+    show("pin_part", pin); show("lock_gh", !pin); show("pin_forget", pin);
+    show("lock", true);
+    if (pin) { setTimeout(function () { $("pin_in").focus(); }, 60); }
   }
+  $("lock_gh").onclick = function () { show("lock", false); goSetup(); setTimeout(function () { $("token").focus({ preventScroll: true }); }, 150); };
+  [1, 2, 3].forEach(function (n) {
+    $("rp" + n).addEventListener("click", function (ev) {
+      if (ui.login) { return; }                         // signed in: the paper opens
+      ev.preventDefault(); openLock(true);
+    });
+  });
   async function doUnlock() {
     var pin = $("pin_in").value;
     if (!pin) { return; }

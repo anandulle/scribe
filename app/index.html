@@ -212,9 +212,10 @@
   <div class="lock-card">
     <b class="lock-logo"><i></i>Scribe</b>
     <h2 id="lock_title">Welcome back</h2>
-    <p class="hint">Enter your PIN to sign in. Your GitHub token stays locked on this device, so you never paste it again.</p>
-    <input type="password" id="pin_in" autocomplete="current-password" spellcheck="false" placeholder="PIN">
-    <button id="pin_go" class="btn-main">Sign in</button>
+    <p class="hint" id="lock_why">Enter your PIN to sign in. Your GitHub token stays locked on this device, so you never paste it again.</p>
+    <div id="pin_part"><input type="password" id="pin_in" autocomplete="current-password" spellcheck="false" placeholder="PIN">
+    <button id="pin_go" class="btn-main">Sign in</button></div>
+    <button id="lock_gh" class="btn-main hidden">Sign in with GitHub</button>
     <div id="pin_msg" class="msg"></div>
     <p class="hint"><button id="pin_forget" class="linkbtn">Forget this device</button> &middot; <button id="pin_close" class="linkbtn">Not now</button></p>
   </div>
