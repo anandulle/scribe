@@ -293,6 +293,19 @@ Scribe runs by itself on **GitHub Actions**, with the AI model (**Qwen3-30B-A3B*
 3. **Actions → daily-digest → Run workflow** with *smoke_test* ticked. You should get a short digest email in about 15-30 minutes.
 4. From then on it starts by itself at the time in `.github/workflows/daily-digest.yml` (default Mon-Fri 03:30 UTC = 09:00 IST).
 
+### If GitHub starts the schedule late (or not at all)
+
+GitHub runs scheduled workflows on a best-effort basis: they can start late, or occasionally be skipped, especially on a new repository. As a safety net, `scribe watchdog` checks GitHub a little after the scheduled time and, **only if today's digest has not started**, pops up "Start it now?" (Yes starts the full digest, exactly like *Run workflow*). If everything is fine it stays silent.
+
+```
+scribe watchdog install              # Windows: a daily 10:00 check (change it with --time 10:30)
+scribe watchdog                      # run the check now
+scribe watchdog --dry-run            # only say what would happen
+scribe watchdog status | uninstall
+```
+
+It needs the computer to be on around that time (a missed check runs as soon as the machine is next awake), and uses the token from `scribe setup` or your `gh auth login`. A line per check goes to `data/watchdog.log`. Your token is only sent to `api.github.com`.
+
 The papers you have already seen are kept on the `scribe-state` branch of your copy. Full steps, costs and troubleshooting, including the optional private history repository: [deploy/SETUP.txt](deploy/SETUP.txt).
 
 ---

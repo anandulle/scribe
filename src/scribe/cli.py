@@ -285,6 +285,28 @@ def _cmd_setup(args: argparse.Namespace) -> None:
     setup_ui.serve(port=args.port, open_browser=not args.no_browser)
 
 
+def _cmd_watchdog(args: argparse.Namespace) -> None:
+    from scribe import watchdog
+    from scribe.cloud import CloudError
+
+    try:
+        if args.action == "install":
+            print(watchdog.install(args.time))
+        elif args.action == "uninstall":
+            print(watchdog.uninstall())
+        elif args.action == "status":
+            print(watchdog.status())
+        else:
+            outcome = watchdog.check(args.repo, assume_yes=args.yes, dry_run=args.dry_run, force=args.force)
+            print(f"watchdog: {outcome}")
+    except CloudError as exc:
+        watchdog._log(f"error: {exc}")
+        sys.exit(f"✗ {exc}")
+    except Exception as exc:                                  # the task runs without a console: leave a trace
+        watchdog._log(f"unexpected error: {exc!r}")
+        raise
+
+
 def _cmd_test_email(args: argparse.Namespace) -> None:
     config = load_config(args.config)
     try:
@@ -320,6 +342,15 @@ def _build_parser() -> argparse.ArgumentParser:
     run.add_argument("--topic", default=None, metavar="TOPIC", help="only this topic")
     command("schedule", _cmd_schedule, "Install/remove/show the weekday-morning job.").add_argument(
         "action", choices=["install", "uninstall", "status"])
+    wd = command("watchdog", _cmd_watchdog,
+                 "Safety net for GitHub's schedule: if today's cloud digest has not started, offer to start it.")
+    wd.add_argument("action", nargs="?", default="check", choices=["check", "install", "uninstall", "status"],
+                    help="check (default), or install/uninstall/status the daily Windows task")
+    wd.add_argument("--time", default="10:00", help="local time of the daily check for install (default 10:00)")
+    wd.add_argument("--repo", default=None, metavar="OWNER/NAME", help="your copy of Scribe (found automatically)")
+    wd.add_argument("--yes", action="store_true", help="start without asking when today's run is missing")
+    wd.add_argument("--dry-run", action="store_true", help="only say what would happen")
+    wd.add_argument("--force", action="store_true", help="treat today as a scheduled day even on a weekend")
     prof = command("profile", _cmd_profile, "Show what Scribe learned about your fields (best-known papers).")
     prof.add_argument("--topic", default=None, metavar="TOPIC", help="only this topic")
     prof.add_argument("--refresh", action="store_true", help="relearn now instead of using the saved profile")
