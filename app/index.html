@@ -205,22 +205,60 @@
   .linkbtn { background:none; border:0; padding:0; color:#3b5bdb; text-decoration:underline; cursor:pointer; font:inherit; box-shadow:none; }
   @keyframes lockin { from { opacity:0; transform:translateY(24px) scale(.97); } to { opacity:1; transform:none; } }
 
-  .dash-head { display:flex; justify-content:space-between; align-items:flex-end; gap:18px; flex-wrap:wrap; margin-bottom:18px; }
-  .dash-head h2 { font-family:var(--serif); font-size:clamp(1.7rem,3.6vw,2.4rem); margin:.1em 0; }
-  .pill { display:inline-block; font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; padding:4px 12px; border-radius:99px; background:#d7f6ea; color:#0a6b4d; }
-  .pill.warn { background:#fff1d6; color:#8a5a00; } .pill.bad { background:#fde0e0; color:#a12626; } .pill.run { background:#dde6ff; color:#2a47b5; }
-  .tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin:6px 0 22px; }
-  .tile { background:#fff; border:1px solid #e3ddd0; border-radius:16px; padding:16px 18px; animation:lockin .5s cubic-bezier(.2,.8,.2,1) both; }
-  .tile small { display:block; font-size:12px; letter-spacing:.07em; text-transform:uppercase; color:#6a7390; margin-bottom:6px; }
-  .tile b { display:block; font-family:var(--serif); font-size:20px; line-height:1.2; } .tile span { display:block; margin-top:6px; font-size:13px; color:#5b6580; }
-  .dash-alert { border-radius:14px; padding:12px 16px; margin-bottom:16px; background:#fff1d6; color:#6b4600; }
-  .dash-alert.bad { background:#fde0e0; color:#8a1f1f; }
-  .chips { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 14px; } .chips i { font-style:normal; background:#fff; border:1px solid #d9d2c3; border-radius:99px; padding:5px 13px; font-size:14px; }
-  #dash_runs { list-style:none; margin:8px 0 0; padding:0; } #dash_runs li { display:flex; gap:12px; align-items:center; padding:10px 0; border-top:1px solid #e3ddd0; font-size:14px; }
-  #dash_runs li:first-child { border-top:0; } #dash_runs .dot { width:10px; height:10px; border-radius:50%; background:#9aa3b8; flex:none; }
-  #dash_runs .dot.ok { background:#1db37d; } #dash_runs .dot.bad { background:#d64545; } #dash_runs .dot.run { background:#3b5bdb; animation:bob 1.6s ease-in-out infinite; }
+  #dashview { min-height:100vh; color:#e9edf8; background:
+      radial-gradient(900px 500px at 85% -10%, rgba(79,139,255,.28), transparent 60%),
+      radial-gradient(700px 480px at -10% 40%, rgba(55,230,176,.16), transparent 60%), #0a0f1e; }
+  .dashmode .site nav, .dashmode #nav_setup { display:none; }
+  .dash-shell { max-width:1180px; margin:0 auto; padding:30px 20px 70px; display:grid; grid-template-columns:230px 1fr; gap:28px; }
+  .side { position:sticky; top:84px; align-self:start; display:flex; flex-direction:column; gap:6px; }
+  .me { display:flex; align-items:center; gap:12px; padding:12px; margin-bottom:10px; border-radius:16px; background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.08); }
+  .me b { width:38px; height:38px; border-radius:50%; display:grid; place-items:center; font-size:17px; color:var(--night); background:linear-gradient(135deg,var(--glow1),var(--glow2)); }
+  .me span { font-weight:600; overflow:hidden; text-overflow:ellipsis; } .me small { display:block; font-weight:400; color:#8f9bb8; font-size:12px; }
+  .side button, .side a { all:unset; box-sizing:border-box; cursor:pointer; padding:11px 14px; border-radius:12px; color:#b6c0d9; font-size:15px; transition:background .2s, color .2s, transform .2s; }
+  .side button:hover, .side a:hover { background:rgba(255,255,255,.08); color:#fff; transform:translateX(3px); }
+  .side .on { background:rgba(79,139,255,.18); color:#fff; }
+  .dmain { min-width:0; display:flex; flex-direction:column; gap:20px; }
+  .glass { background:rgba(255,255,255,.06); border:1px solid rgba(255,255,255,.09); border-radius:22px; padding:22px 24px; backdrop-filter:blur(10px);
+           animation:lockin .55s cubic-bezier(.2,.8,.2,1) both; }
+  .glass h2 { margin:0 0 12px; font-size:15px; letter-spacing:.08em; text-transform:uppercase; color:#8f9bb8; }
+  .dhero { display:grid; grid-template-columns:150px 1fr auto; gap:26px; align-items:center; }
+  .ring { --pct:0; width:150px; height:150px; border-radius:50%; display:grid; place-items:center; position:relative;
+          background:conic-gradient(var(--glow2) calc(var(--pct) * 1%), rgba(255,255,255,.1) 0); transition:background .6s; }
+  .ring::before { content:""; position:absolute; inset:11px; border-radius:50%; background:#0f1630; }
+  .ring div { position:relative; text-align:center; } .ring b { display:block; font-family:var(--serif); font-size:clamp(20px,2.4vw,30px); max-width:112px; line-height:1; }
+  .ring small { color:#8f9bb8; font-size:12px; }
+  .dhero h1 { margin:.35em 0 .1em; font-family:var(--serif); font-size:clamp(1.5rem,3vw,2.1rem); line-height:1.15; color:#fff; }
+  .dhero p { margin:0; color:#a9b4cf; font-size:15px; }
+  .pill { display:inline-block; font-size:11px; font-weight:700; letter-spacing:.09em; text-transform:uppercase; padding:4px 12px; border-radius:99px; background:rgba(55,230,176,.16); color:#37e6b0; }
+  .pill.warn { background:rgba(255,178,74,.16); color:#ffb24a; } .pill.bad { background:rgba(255,99,99,.16); color:#ff7b7b; } .pill.run { background:rgba(79,139,255,.2); color:#8fb3ff; }
+  #dash_run { font-size:17px; padding:15px 26px; border-radius:99px; background:linear-gradient(135deg,var(--glow2),var(--glow1)); color:var(--night); font-weight:700; box-shadow:0 10px 30px rgba(55,230,176,.28); }
+  #dash_run:hover { transform:translateY(-2px); box-shadow:0 16px 40px rgba(55,230,176,.4); }
+  .dash-alert { border-radius:16px; padding:13px 18px; background:rgba(255,178,74,.14); border:1px solid rgba(255,178,74,.35); color:#ffd699; }
+  .dash-alert.bad { background:rgba(255,99,99,.12); border-color:rgba(255,99,99,.35); color:#ffb3b3; }
+  .tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
+  .tile small { display:block; font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:#8f9bb8; margin-bottom:8px; }
+  .tile b { display:block; font-family:var(--serif); font-size:21px; line-height:1.2; color:#fff; word-break:break-word; } .tile span { display:block; margin-top:8px; font-size:13px; color:#97a3c0; }
+  .cols { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 12px; } .chips i { font-style:normal; background:rgba(79,139,255,.16); border:1px solid rgba(79,139,255,.35); color:#cfe0ff; border-radius:99px; padding:6px 14px; font-size:14px; }
+  .glass .hint, .dmain .hint { color:#8f9bb8; } .dmain a { color:#8fb3ff; }
+  .glass .actions { margin-top:8px; } .glass .secondary { background:rgba(255,255,255,.08); color:#e9edf8; border:1px solid rgba(255,255,255,.12); }
+  #dash_runs { list-style:none; margin:0; padding:0 0 0 6px; border-left:2px solid rgba(255,255,255,.1); }
+  #dash_runs li { display:flex; gap:12px; align-items:center; padding:9px 0 9px 14px; font-size:14px; position:relative; color:#cdd6ec; }
+  #dash_runs .dot { width:11px; height:11px; border-radius:50%; background:#6b7690; flex:none; position:absolute; left:-12px; box-shadow:0 0 0 4px #0f1630; }
+  #dash_runs .dot.ok { background:#37e6b0; } #dash_runs .dot.bad { background:#ff6b6b; } #dash_runs .dot.run { background:#4f8bff; animation:bob 1.6s ease-in-out infinite; }
   #dash_runs .when { flex:1; } #dash_runs a { font-size:13px; }
-  @media (max-width:760px) { .tiles { grid-template-columns:1fr; } }
+  #dash_msg { color:#cdd6ec; } #dash_msg:empty, #dash_dock:empty { display:none; } #run_box, #log { color:#cdd6ec; }
+  @media (max-width:900px) { .dash-shell { grid-template-columns:1fr; } .side { position:static; flex-direction:row; flex-wrap:wrap; } .me { width:100%; }
+    .dhero { grid-template-columns:1fr; justify-items:start; } .tiles, .cols { grid-template-columns:1fr; } }
+  .tkbar { height:8px; border-radius:99px; background:rgba(128,140,170,.25); overflow:hidden; margin:6px 0 10px; } .tkbar i { display:block; height:100%; width:0; border-radius:99px; background:linear-gradient(90deg,var(--glow1),var(--glow2)); transition:width .8s var(--ease); }
+  .tracker { list-style:none; margin:0 0 10px; padding:0; } .tk { display:flex; gap:12px; align-items:flex-start; padding:9px 0; opacity:.55; transition:opacity .3s; }
+  .tk .ic { width:24px; height:24px; border-radius:50%; flex:none; display:grid; place-items:center; font-size:13px; font-weight:700; border:2px solid rgba(128,140,170,.5); }
+  .tk b { display:block; font-size:15px; } .tk small { display:block; font-size:13px; opacity:.8; margin-top:2px; }
+  .tk.done, .tk.active, .tk.failed { opacity:1; } .tk.done .ic { background:#1db37d; border-color:#1db37d; color:#fff; } .tk.failed .ic { background:#d64545; border-color:#d64545; color:#fff; }
+  .tk.active .ic { border-color:#4f8bff; color:#4f8bff; animation:bob 1.4s ease-in-out infinite; } .tk.skipped { opacity:.4; }
+  .yamlbox { margin:10px 0; } .yamlbox summary { cursor:pointer; font-weight:600; } #yaml_prev { background:#0f1630; color:#cfe0ff; padding:14px 16px; border-radius:12px; overflow:auto; max-height:360px; font-size:13px; line-height:1.5; }
+  .stepbar { list-style:none; display:flex; gap:8px; padding:0; margin:0 0 14px; flex-wrap:wrap; } .stepbar li { display:flex; align-items:center; gap:8px; font-size:13px; color:#6a7390; padding:6px 12px; border-radius:99px; background:rgba(120,130,160,.12); }
+  .stepbar li b { width:20px; height:20px; border-radius:50%; display:grid; place-items:center; font-size:12px; background:#cfd5e6; color:#1d2433; } .stepbar li.on { color:#1d2433; background:#e1e9ff; font-weight:600; } .stepbar li.on b { background:#2f5bea; color:#fff; } .stepbar li.done b { background:#1a7f4b; color:#fff; }
 </style>
 </head>
 <body>
@@ -336,37 +374,50 @@
 </div><!-- /landing -->
 
 <div id="dashview" class="hidden">
-<div class="app-wrap">
-<main id="dash">
-  <div class="dash-head">
-    <div><span class="pill" id="dash_pill">All good</span><h2 id="dash_hello">Hello</h2><p class="hint" id="dash_sub"></p></div>
-    <button id="dash_run" class="start">&#9654; Run my digest now</button>
-  </div>
-  <div id="dash_alert" class="dash-alert hidden"></div>
-  <div class="tiles">
-    <div class="tile"><small>Next digest</small><b id="dt_next">&nbsp;</b><span id="dt_next_note"></span></div>
-    <div class="tile"><small>Last run</small><b id="dt_last">&nbsp;</b><span id="dt_last_note"></span></div>
-    <div class="tile"><small>Goes to</small><b id="dt_to">&nbsp;</b><span id="dt_to_note"></span></div>
-  </div>
-  <div id="dash_dock"></div>
-  <div id="dash_msg" class="msg"></div>
-  <section>
-    <h2>What you follow</h2>
-    <div class="chips" id="dash_chips"></div>
-    <p class="hint" id="dash_chips_note"></p>
-    <div class="actions"><button id="dash_topics" class="secondary">Change my topics</button><button id="dash_accounts" class="secondary">Accounts &amp; schedule</button></div>
-  </section>
-  <section>
-    <h2>Recent runs</h2>
-    <ul id="dash_runs"></ul>
-    <p class="hint"><a id="dash_repo" href="https://github.com/" target="_blank" rel="noopener noreferrer">Open my copy of Scribe on GitHub</a></p>
-  </section>
-</main>
+<div class="dash-shell">
+  <aside class="side" aria-label="Dashboard">
+    <div class="me"><b id="side_av">?</b><span id="side_name"></span></div>
+    <button class="on" id="side_over">Overview</button>
+    <button id="side_topics">My topics</button>
+    <button id="side_accounts">Accounts &amp; schedule</button>
+    <button id="side_runs">Run history</button>
+    <a id="side_repo" href="https://github.com/" target="_blank" rel="noopener noreferrer">My copy on GitHub &#8599;</a>
+    <button id="side_out">Sign out</button>
+  </aside>
+  <main id="dash" class="dmain">
+    <div class="glass dhero">
+      <div class="ring" id="dash_ring"><div><b id="dash_count">&nbsp;</b><small id="dash_count_note">to next digest</small></div></div>
+      <div><span class="pill" id="dash_pill">All set</span><h1 id="dash_hello">Hello</h1><p id="dash_sub"></p></div>
+      <button id="dash_run">&#9654; Run my digest now</button>
+    </div>
+    <div id="dash_alert" class="dash-alert hidden"></div>
+    <div class="tiles">
+      <div class="glass tile"><small>Next digest</small><b id="dt_next">&nbsp;</b><span id="dt_next_note"></span></div>
+      <div class="glass tile"><small>Last run</small><b id="dt_last">&nbsp;</b><span id="dt_last_note"></span></div>
+      <div class="glass tile"><small>Goes to</small><b id="dt_to">&nbsp;</b><span id="dt_to_note"></span></div>
+    </div>
+    <div id="dash_dock"></div>
+    <div id="dash_msg" class="msg"></div>
+    <div class="cols">
+      <section class="glass">
+        <h2>What you follow</h2>
+        <div class="chips" id="dash_chips"></div>
+        <p class="hint" id="dash_chips_note"></p>
+        <div class="actions"><button id="dash_topics" class="secondary">Change my topics</button><button id="dash_accounts" class="secondary">Accounts &amp; schedule</button></div>
+      </section>
+      <section class="glass" id="runs_card">
+        <h2>Run history</h2>
+        <ul id="dash_runs"></ul>
+        <p class="hint"><a id="dash_repo" href="https://github.com/" target="_blank" rel="noopener noreferrer">Open all runs on GitHub</a></p>
+      </section>
+    </div>
+  </main>
 </div>
 </div>
 <div id="setupview" class="hidden">
 <div class="app-wrap">
 <main id="app">
+  <p class="hint"><a id="back_dash" class="hidden" href="#dashboard">&larr; Back to my dashboard</a></p>
   <h2 class="app-title reveal" id="start">Set up Scribe</h2>
   <p class="sub reveal">Two short pages: connect your accounts once, then say what you want to follow.</p>
 
@@ -384,9 +435,9 @@
     </ol>
     <label for="token">GitHub token</label>
     <input type="password" id="token" autocomplete="off" spellcheck="false">
-    <label class="check"><input type="checkbox" id="remember" checked><span>Keep me signed in on this device. The token is locked with a PIN you choose now, so next time you only type the PIN, never the token. Untick this on a shared computer: then the token is forgotten when you close the tab.</span></label>
-    <div id="pin_new"><label for="pin1">Choose a PIN (6 or more characters)</label>
-    <input type="password" id="pin1" autocomplete="new-password" spellcheck="false" minlength="6"></div>
+    <label class="check"><input type="checkbox" id="remember" checked><span>Keep me signed in on this device. The token is locked with a PIN or passphrase you choose now, so next time you only type that, never the token. A longer one is safer. Untick this on a shared computer: then the token is forgotten when you close the tab.</span></label>
+    <div id="pin_new"><label for="pin1">Choose a PIN or passphrase (8 or more characters; longer is safer)</label>
+    <input type="password" id="pin1" autocomplete="new-password" spellcheck="false" minlength="8"></div>
     <p class="privacy">The token is only ever sent to github.com, to set up your copy of Scribe and check its progress. Your Gmail password and Kaggle key are encrypted in this page before they are sent, and are never shown again.</p>
     </div>
     <div class="actions">
@@ -411,6 +462,7 @@
   <div id="form" class="hidden">
     <div id="view_setup">
       <p class="pagehead">Page 1 of 2 &middot; connect your accounts</p>
+      <ol id="stepbar" class="stepbar" aria-label="Setup steps"></ol>
 
 
     <section class="more">
@@ -467,6 +519,8 @@
       <p class="hint">The email arrives 20-40 minutes after the start time (the GPU needs that long). GitHub's clock does not follow daylight saving: if your clocks change, come back and press the button again to move the time.</p>
     </section>
 
+      <div id="msg_step" class="msg"></div>
+      <div id="stepnav" class="actions"><button id="step_back" class="secondary">&larr; Back</button><button id="step_next">Next &rarr;</button></div>
       <section id="check">
         <h2><span class="n">5</span>Save and check</h2>
         <p class="hint">Saves the details above (the password and key are encrypted first) and checks that everything Scribe needs to run is in place. Your topics come next, on the following page.</p>
@@ -524,6 +578,9 @@
   <section id="go">
     <h2><span class="n">2</span>Save and start</h2>
     <p class="hint">The first time, saving starts a short test run (one topic) so you can see that everything works. After that, changing your topics saves them as a new set and never replaces the one in use; you then choose whether the daily digest should use it. Your email, keys and schedule are not touched here.</p>
+    <details class="yamlbox" id="yaml_box"><summary>Show the config file Scribe will use (YAML)</summary>
+      <p class="hint">This is what your answers become. Scribe stores it as the secret <b>SCRIBE_CONFIG</b> in your own GitHub copy and reads it on every run. It is built from your answers and shown here read-only; the secrets (Gmail password, Kaggle key) are never part of it.</p>
+      <pre id="yaml_prev"></pre></details>
     <div id="msg" class="msg"></div>
     <div class="actions">
       <button id="btn_start" class="start">▶ Save my topics and start a test run</button>
@@ -531,6 +588,8 @@
     </div>
     <div id="setupview_dock"><div id="run_box" class="hidden">
       <p id="run_status" class="hint"></p>
+      <div id="tracker_wrap" class="hidden"><div class="tkbar"><i id="tracker_bar"></i></div></div>
+      <ol id="tracker" class="tracker hidden" aria-live="polite"></ol>
       <p><a id="run_link" class="hidden" href="https://github.com/" target="_blank" rel="noopener noreferrer">Open the run on GitHub</a></p>
     </div>
     <ul id="log" class="hidden" aria-live="polite"></ul></div>

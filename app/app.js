@@ -95,6 +95,31 @@
     };
   }
 
+  // A small YAML writer for the preview (the stored secret is the same data as JSON, which is also valid YAML).
+  function toYaml(v, pad) {
+    pad = pad || "";
+    var q = function (x) { return /^[A-Za-z0-9_.\/ -]+$/.test(x) && !/^(true|false|null|yes|no|[0-9.]+)$/i.test(x) && x.trim() === x ? x : JSON.stringify(x); };
+    if (Array.isArray(v)) {
+      if (!v.length) { return "[]"; }
+      return v.map(function (x) {
+        if (x && typeof x === "object" && !Array.isArray(x)) {
+          var lines = toYaml(x, pad + "  ").split("\n"); lines[0] = lines[0].slice(pad.length + 2);
+          return pad + "- " + lines.join("\n");
+        }
+        return pad + "- " + (typeof x === "string" ? q(x) : String(x));
+      }).join("\n");
+    }
+    if (v && typeof v === "object") {
+      return Object.keys(v).map(function (k) {
+        var x = v[k];
+        if (x && typeof x === "object" && (Array.isArray(x) ? x.length : Object.keys(x).length)) { return pad + k + ":\n" + toYaml(x, pad + "  "); }
+        if (x && typeof x === "object") { return pad + k + ": " + (Array.isArray(x) ? "[]" : "{}"); }
+        return pad + k + ": " + (typeof x === "string" ? q(x) : String(x));
+      }).join("\n");
+    }
+    return pad + String(v);
+  }
+
   // ---- checking the answers, in plain words, before GitHub is touched ------------------------------------
 
   var EMAIL = /^[^@\s,]+@[^@\s,]+\.[^@\s,]+$/;
@@ -219,7 +244,9 @@
     var message = data && data.message ? String(data.message) : "";
     var short = path.split("?")[0];
     if (res.status === 401) {
-      throw new CloudError("GitHub did not accept the token. Create a new one (step 1 on the page) and paste it again.");
+      var bad = new CloudError("GitHub did not accept the token. Create a new one (step 1 on the page) and paste it again.");
+      bad.badToken = true;
+      throw bad;
     }
     if (res.status === 403 && /rate limit/i.test(message)) {
       throw new CloudError("GitHub says too many requests were made. Wait a few minutes and press the button again.");
@@ -522,7 +549,7 @@
   }
 
   root.ScribeApp = {
-    GitHub: GitHub, CloudError: CloudError, buildConfig: buildConfig, problems: problems, inspect: inspect,
+    GitHub: GitHub, CloudError: CloudError, buildConfig: buildConfig, toYaml: toYaml, problems: problems, inspect: inspect,
     launch: launch, runStatus: runStatus, savedAnswers: savedAnswers, normList: normList,
     SECRET_NAMES: SECRET_NAMES, MAX_TOPICS: MAX_TOPICS, fireTime: fireTime, minutesLate: minutesLate,
     _setSleep: function (fn) { sleep = fn; }           // tests only
@@ -562,7 +589,7 @@
 
   // ---- the token: this tab only, unless "Remember on this device" is ticked ----
   // The token lives in this tab only (sessionStorage). To stay signed in on this device it is also kept LOCKED:
-  // encrypted with a PIN (PBKDF2-SHA256, 310 000 rounds -> AES-256-GCM). The PIN itself is never stored, five wrong
+  // encrypted with a PIN (PBKDF2-SHA256, 600 000 rounds -> AES-256-GCM). The PIN itself is never stored, five wrong
   // PINs erase the locked copy, and Sign out only locks again, so signing back in needs the PIN, not the token.
   var VAULT_KEY = "scribe_vault_v1", PIN_TRIES = 5;
   function getToken() {
@@ -571,23 +598,25 @@
   function hasVault() { try { return !!localStorage.getItem(VAULT_KEY); } catch (e) { return false; } }
   function b64(buf) { var a = new Uint8Array(buf), s2 = ""; for (var i = 0; i < a.length; i++) { s2 += String.fromCharCode(a[i]); } return btoa(s2); }
   function unb64(t) { var s2 = atob(t), a = new Uint8Array(s2.length); for (var i = 0; i < s2.length; i++) { a[i] = s2.charCodeAt(i); } return a; }
-  async function pinKey(pin, salt) {
+  async function pinKey(pin, salt, it) {
     var base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveKey"]);
-    return crypto.subtle.deriveKey({ name: "PBKDF2", salt: salt, iterations: 310000, hash: "SHA-256" }, base,
+    return crypto.subtle.deriveKey({ name: "PBKDF2", salt: salt, iterations: it || 600000, hash: "SHA-256" }, base,
                                    { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
   }
   async function lockToken(token, pin) {
     var salt = crypto.getRandomValues(new Uint8Array(16)), iv = crypto.getRandomValues(new Uint8Array(12));
-    var ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, await pinKey(pin, salt), new TextEncoder().encode(token));
-    localStorage.setItem(VAULT_KEY, JSON.stringify({ v: 1, salt: b64(salt), iv: b64(iv), ct: b64(ct), left: PIN_TRIES }));
+    var ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv: iv }, await pinKey(pin, salt, 600000), new TextEncoder().encode(token));
+    localStorage.setItem(VAULT_KEY, JSON.stringify({ v: 2, it: 600000, salt: b64(salt), iv: b64(iv), ct: b64(ct), left: PIN_TRIES }));
   }
   async function unlockToken(pin) {          // returns the token, or "" for a wrong PIN
-    var v = JSON.parse(localStorage.getItem(VAULT_KEY));
+    var v;
+    try { v = JSON.parse(localStorage.getItem(VAULT_KEY)); } catch (e) { localStorage.removeItem(VAULT_KEY); return ""; }
     try {
-      var pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(v.iv) }, await pinKey(pin, unb64(v.salt)), unb64(v.ct));
+      var pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(v.iv) }, await pinKey(pin, unb64(v.salt), v.it), unb64(v.ct));
       v.left = PIN_TRIES; localStorage.setItem(VAULT_KEY, JSON.stringify(v));
       return new TextDecoder().decode(pt);
     } catch (e) {
+      if (e && e.name !== "OperationError") { return ""; }          // not a wrong PIN (no crypto here): do not count it
       v.left = (v.left || PIN_TRIES) - 1;
       if (v.left <= 0) { localStorage.removeItem(VAULT_KEY); } else { localStorage.setItem(VAULT_KEY, JSON.stringify(v)); }
       return "";
@@ -612,8 +641,12 @@
     $("token").value = ""; $("pin1").value = ""; $("remember").checked = true;
     show("token_box", true); show("btn_connect", true); show("btn_forget", false);
     headerUser("");
+    clearInterval(ui.poll); ui.session = (ui.session || 0) + 1;
     ui.info = null; ui.login = "";
+    fillForm(null); ["smtp_password", "kaggle_key"].forEach(function (id) { $(id).value = ""; });
     show("who", false); show("saved", false); show("form", false); show("run_box", false);
+    ui.view = "setup"; setView("landing"); if (location.hash === "#dashboard" || location.hash === "#setup") { try { history.replaceState(null, "", "#top"); } catch (e) { /* file:// */ } }
+    ["msg", "pin_msg", "dash_msg"].forEach(function (id) { $(id).textContent = ""; });
     heroState(); loadPapers();
     say(wipe ? "This device was forgotten. You will need your token once to sign in again."
              : "Signed out. Use Sign in and your PIN to come back; no token needed.", "ok");
@@ -642,7 +675,8 @@
     var pin = $("pin_in").value;
     if (!pin) { return; }
     $("pin_go").disabled = true; $("pin_msg").className = "msg"; $("pin_msg").textContent = "Checking…";
-    var token = await unlockToken(pin);
+    var token = "";
+    try { token = await unlockToken(pin); } catch (e) { token = ""; }
     $("pin_go").disabled = false;
     if (!token) {
       $("pin_msg").className = "msg bad";
@@ -758,6 +792,9 @@
   // ---- two views in one page: the landing page, and the setup (#setup) ----
   function goSetup() { if (location.hash !== "#setup") { location.hash = "#setup"; } else { route(); } }
   function setView(which) {                              // landing | setup | dash: exactly one is shown
+    ui.view = which === "landing" ? "setup" : which;     // where say() writes: the setup page's boxes unless on the dashboard
+    document.body.classList.toggle("dashmode", which === "dash");
+    show("back_dash", !!(ui.info && ui.info.configured));
     show("landing", which === "landing"); show("setupview", which === "setup"); show("dashview", which === "dash");
     var navb = $("nav_setup");
     if (navb) {
@@ -769,6 +806,7 @@
   function route() {
     var h = location.hash, ready = !!(ui.info && ui.info.configured);
     var which = h === "#setup" || h === "#topics" ? "setup" : (h === "#dashboard" && ready ? "dash" : "landing");
+    if (which === "setup" && ready) { which = "dash"; }          // already set up: Back/#setup lead to the dashboard
     if (which === "dash") { ui.view = "dash"; dock("dash_dock"); renderDash(); }
     setView(which);
     if (which !== "landing") { window.scrollTo(0, 0); return; }
@@ -792,21 +830,28 @@
     $("dash_hello").textContent = (hr < 12 ? "Good morning, " : hr < 18 ? "Good afternoon, " : "Good evening, ") + ui.login;
     var active = r0 && r0.status !== "completed", failed = r0 && r0.status === "completed" && r0.conclusion === "failure";
     var late = minutesLate(info.cron, runs, now, 20);
+    if (active && !ui.poll && r0.id) { watchRun(info.repo, null, r0.id); }           // a run already going: show it live
+    $("dash_run").disabled = !!active;
     var pill = $("dash_pill");
     pill.className = "pill" + (active ? " run" : failed ? " bad" : late ? " warn" : "");
     pill.textContent = active ? "Running now" : failed ? "Last run failed" : late ? "Today's run is late" : "All set";
-    $("dash_sub").textContent = active ? "A digest is being made on GitHub and Kaggle. You can close this page; the email arrives anyway." :
+    $("dash_sub").textContent = failed && !active ? "The last run did not finish. Run it again, or open it in Run history to see why." : active ? "A digest is being made on GitHub and Kaggle. You can close this page; the email arrives anyway." :
       "Scribe runs by itself. Everything is in place.";
     var al = $("dash_alert");
     al.className = "dash-alert" + (failed ? " bad" : "");
     show("dash_alert", !!(late || failed) && !active);
-    al.textContent = failed ? "The last run did not succeed. Open it in Recent runs to see why, or run it again." :
+    al.textContent = failed ? "The last run did not succeed. Open it in Run history to see why, or run it again." :
       late ? "Today's scheduled run has not started, " + late + " minutes after its time. GitHub sometimes delays scheduled runs. Press Run my digest now to start it yourself." : "";
     var nx = fireTime(info.cron, now, 1);
+    $("side_av").textContent = ui.login.charAt(0); $("side_name").textContent = ui.login; $("side_repo").href = "https://github.com/" + info.repo;
+    var left = nx ? nx - now : 0, span = 24 * 3600e3, pct = nx ? Math.max(4, Math.min(100, Math.round(100 * (1 - Math.min(left, span) / span)))) : 0;
+    $("dash_ring").style.setProperty("--pct", active ? 100 : pct);
+    $("dash_count").textContent = active ? "Running" : nx ? ago(left) : "\u2014";
+    $("dash_count_note").textContent = active ? "on GitHub + Kaggle" : "to next digest";
     $("dt_next").textContent = nx ? nx.toLocaleString([], dfmt) : "On your schedule";
     $("dt_next_note").textContent = nx ? "in " + ago(nx - now) + " \u00b7 " + (a.when || "your chosen days") : "";
     $("dt_last").textContent = r0 ? new Date(r0.created_at).toLocaleString([], dfmt) : "No runs yet";
-    $("dt_last_note").textContent = r0 ? (r0.status === "completed" ? (r0.conclusion === "success" ? "Finished and emailed" : (r0.conclusion || "done")) : "In progress") +
+    $("dt_last_note").textContent = r0 ? (r0.status === "completed" ? (r0.conclusion === "success" ? "Finished and emailed" : r0.conclusion === "failure" ? "Failed" : (r0.conclusion || "done")) : "In progress") +
       " \u00b7 " + (r0.event === "schedule" ? "scheduled" : "started by hand") : "";
     $("dt_to").textContent = a.email_to || "Your saved address";
     $("dt_to_note").textContent = "Reader\u2019s Digest, top papers with short summaries";
@@ -815,7 +860,7 @@
     items.forEach(function (t) { var i = document.createElement("i"); i.textContent = t; chips.appendChild(i); });
     var sets = currentSets(info);
     $("dash_chips_note").textContent = items.length ? (sets.active ? "Topic set: " + sets.active + " (" + Object.keys(sets.sets).length + " saved)." : "") :
-      "Your topics were set up outside this page, so they are kept in your copy on GitHub. Change my topics lets you set a list here and save it as a named set.";
+      "Set earlier on GitHub. Change my topics to manage lists here.";
     var ul = $("dash_runs"); ul.textContent = "";
     runs.forEach(function (r) {
       var li = document.createElement("li"), dot = document.createElement("span"), w = document.createElement("span"), l = document.createElement("a");
@@ -831,6 +876,7 @@
     $("dash_repo").href = "https://github.com/" + info.repo;
   }
   function showDash() {
+    ui.view = "dash";
     if (location.hash !== "#dashboard") { location.hash = "#dashboard"; } else { route(); }
   }
   window.addEventListener("hashchange", route);
@@ -899,6 +945,7 @@
   function showView(name) {
     ui.view = name; setView("setup"); dock("setupview_dock");
     show("view_setup", name === "setup"); show("view_topics", name === "topics");
+    if (name === "setup") { showStep(0); }
     show("saved", false); show("form", true); show("intro", false);
     if (ui.info) { renderSets(); }
     if (typeof location !== "undefined") { try { history.replaceState(null, "", "#setup"); } catch (e) { /* file:// */ } }
@@ -930,7 +977,7 @@
     if (!token && hasVault()) { openLock(); return; }
     if (!token) { say("Paste your GitHub token first (step 1).", "bad"); return; }
     var pin = $("pin1").value, fresh = !!$("token").value.trim();
-    if (fresh && $("remember").checked && pin.length < 6) { say("Choose a PIN of at least 6 characters, so you can sign in later without the token.", "bad"); return; }
+    if (fresh && $("remember").checked && pin.length < 8) { say("Choose a PIN or passphrase of at least 8 characters, so you can sign in later without the token.", "bad"); return; }
     setBusy(true); say("Checking GitHub…", "");
     try {
       var gh = new GitHub(token);
@@ -951,34 +998,95 @@
         showView("topics");                         // accounts are done: straight to the topics page
         say("Your accounts are connected. Choose what to follow.", "");
       } else {
-        showView("setup"); show("intro", true);
+        say("", ""); showView("setup"); show("intro", true);
       }
     } catch (e) {
+      if (e && e.badToken) { try { sessionStorage.removeItem(TOKEN_KEY); } catch (x) { /* tab only */ } }
+      if (!$("landing").classList.contains("hidden")) { goSetup(); }
       say(e instanceof CloudError ? e.message : "Something went wrong: " + e.message, "bad");
       show("token_box", true); show("btn_connect", true);
     }
     setBusy(false);
   }
 
-  function watchRun(repo, since) {
+  // ---- the live tracker: the workflow's steps, grouped into the stages a person cares about ----
+  var STAGES = [
+    [/^(set up job|run actions\/|install tools|kaggle login)/i, "Warming up", "Getting the cloud machine ready and checking your Kaggle login"],
+    [/seen-papers history \(the/i, "Remembering what you have read", "Loading the list of papers already sent, so nothing repeats"],
+    [/upload config/i, "Sending your topics to Kaggle", "Packing your topics and settings for the GPU"],
+    [/run scribe on kaggle/i, "Reading and ranking papers", "Searching four sources, removing repeats, rating and summarising the best, on a free GPU. This is the long step."],
+    [/fetch the last kaggle/i, "Fetching the last result", "Re-sending: no GPU needed"],
+    [/save the digest/i, "Saving your digest", "Keeping the finished digest"],
+    [/email the digest/i, "Emailing it to you", "Sending the Reader's Digest from your Gmail"],
+    [/save the seen-papers/i, "Remembering what was sent", "Updating the list so tomorrow brings new papers"]
+  ];
+  async function runById(token, repo, id) {
+    var gh = new GitHub(token), r = (await gh.get("/repos/" + repo + "/actions/runs/" + id)).data || {};
+    var jobs = ((await gh.get("/repos/" + repo + "/actions/runs/" + id + "/jobs")).data || {}).jobs || [];
+    return { run: { id: r.id, status: r.status, conclusion: r.conclusion || null, url: r.html_url, created: r.created_at },
+             steps: jobs.length ? (jobs[0].steps || []) : [] };
+  }
+  function groupSteps(steps) {
+    var out = STAGES.map(function (st) { return { title: st[1], note: st[2], rx: st[0], items: [] }; });
+    steps.forEach(function (stp) {
+      if (/^(complete job|post )/i.test(stp.name)) { return; }
+      for (var i = 0; i < out.length; i++) { if (out[i].rx.test(stp.name)) { out[i].items.push(stp); return; } }
+      out[0].items.push(stp);
+    });
+    return out.filter(function (g) { return g.items.length; }).map(function (g) {
+      var st = g.items.some(function (i) { return i.status === "in_progress"; }) ? "active"
+        : g.items.every(function (i) { return i.conclusion === "skipped"; }) ? "skipped"
+        : g.items.some(function (i) { return i.conclusion === "failure"; }) ? "failed"
+        : g.items.every(function (i) { return i.status === "completed"; }) ? "done" : "wait";
+      var t0 = g.items.map(function (i) { return i.started_at && Date.parse(i.started_at); }).filter(Boolean);
+      var t1 = g.items.map(function (i) { return i.completed_at && Date.parse(i.completed_at); }).filter(Boolean);
+      var secs = t0.length ? Math.round(((st === "active" || !t1.length ? Date.now() : Math.max.apply(null, t1)) - Math.min.apply(null, t0)) / 1000) : 0;
+      return { title: g.title, note: g.note, state: st, secs: secs };
+    });
+  }
+  function renderTracker(steps) {
+    var ol = $("tracker"), groups = groupSteps(steps);
+    ol.textContent = "";
+    groups.forEach(function (g) {
+      var li = document.createElement("li"), ic = document.createElement("span"), tx = document.createElement("span"), b = document.createElement("b"), sm = document.createElement("small");
+      li.className = "tk " + g.state; ic.className = "ic";
+      ic.textContent = g.state === "done" ? "\u2713" : g.state === "failed" ? "\u2717" : g.state === "skipped" ? "\u2013" : g.state === "active" ? "\u25cf" : "";
+      b.textContent = g.title;
+      sm.textContent = (g.state === "skipped" ? "Not needed this time" : g.note) + (g.state !== "wait" && g.state !== "skipped" && g.secs ? " \u00b7 " + (g.secs >= 90 ? Math.round(g.secs / 60) + " min" : g.secs + " s") : "");
+      tx.appendChild(b); tx.appendChild(sm); li.appendChild(ic); li.appendChild(tx); ol.appendChild(li);
+    });
+    var live = groups.filter(function (g) { return g.state !== "skipped"; }), done = live.filter(function (g) { return g.state === "done"; }).length;
+    $("tracker_bar").style.width = (live.length ? Math.round(100 * (done + (live.some(function (g) { return g.state === "active"; }) ? .5 : 0)) / live.length) : 0) + "%";
+    show("tracker", groups.length > 0); show("tracker_wrap", groups.length > 0);
+  }
+
+  function watchRun(repo, since, runId) {
     clearInterval(ui.poll);
     show("run_box", true);
-    var token = getToken();
+    var token = getToken(), session = ui.session || 0;
     var tick = async function () {
+      if ((ui.session || 0) !== session) { clearInterval(ui.poll); return; }       // signed out meanwhile
       try {
-        var run = await runStatus(token, repo, since);
+        var run, steps = [];
+        if (runId) { var got = await runById(token, repo, runId); run = got.run; steps = got.steps; }
+        else {
+          run = await runStatus(token, repo, since);
+          if (run.id) { try { steps = (await runById(token, repo, run.id)).steps; } catch (e) { steps = []; } }
+        }
         $("run_status").textContent = "GitHub run: " + run.status + (run.conclusion ? " (" + run.conclusion + ")" : "");
         var link = $("run_link");
         link.href = run.url || ("https://github.com/" + repo + "/actions");
         show("run_link", true);
+        renderTracker(steps);
         if (run.status === "completed") {
-          clearInterval(ui.poll);
+          clearInterval(ui.poll); ui.poll = 0;
           if (run.conclusion === "success") {
             say("The run finished and the digest was sent. From now on Scribe runs by itself at the scheduled time. " +
                 "You can close this page.", "ok");
           } else {
             say("The run on GitHub did not succeed (" + run.conclusion + "). Open the link to see why.", "bad");
           }
+          try { ui.info = await inspect(new GitHub(token), ui.login); if (ui.view === "dash") { renderDash(); } } catch (e) { /* the page stays as it is */ }
         } else {
           say("Running on GitHub and Kaggle. This takes about 20-40 minutes; you can close this page, the email " +
               "will arrive anyway.", "");
@@ -1018,7 +1126,10 @@
   $("btn_connect").onclick = connect;
   $("btn_forget").onclick = function () { forgetToken(false); };
   $("btn_full").onclick = onFull;
-  $("btn_run_saved").onclick = function () { return run({ update: false, smoke: false }); };
+  function confirmRun() {
+    return window.confirm("Run the full digest now?\n\nThis uses a Kaggle GPU session (about 20-40 minutes) and emails the digest. Your settings are not changed.");
+  }
+  $("btn_run_saved").onclick = function () { if (confirmRun()) { return run({ update: false, smoke: false }); } };
   $("btn_change").onclick = function () { showView("setup"); };
   $("btn_topics").onclick = function () {
     showView("topics");
@@ -1191,6 +1302,54 @@
   loadFile("file_papers", "my_papers", "papers");
   if (typeof window !== "undefined") { window.__scribeParseUpload = parseUpload; window.__scribeVault = { lock: lockToken, unlock: unlockToken, has: hasVault, left: vaultLeft }; }
 
+  $("yaml_box").addEventListener("toggle", function () {
+    if (this.open) { $("yaml_prev").textContent = "# Scribe config (saved as the secret SCRIBE_CONFIG)\n" + toYaml(buildConfig(readForm())); }
+  });
+  ["topics", "questions", "my_papers"].forEach(function (id) {
+    $(id).addEventListener("input", function () { if ($("yaml_box").open) { $("yaml_prev").textContent = "# Scribe config (saved as the secret SCRIBE_CONFIG)\n" + toYaml(buildConfig(readForm())); } });
+  });
+
+  // ---- page 1 as a guided stepper: one question group at a time, checked before moving on ----
+  var STEPS = [["Where to send", function () { return document.querySelectorAll("#view_setup > section.more")[0]; }],
+               ["Kaggle (the GPU)", function () { return document.querySelectorAll("#view_setup > section.more")[1]; }],
+               ["Schedule", function () { return document.querySelectorAll("#view_setup > section.more")[2]; }],
+               ["Save and check", function () { return $("check"); }]];
+  var stepNow = 0;
+  function stepProblem(n) {
+    var a = readForm(), have = (ui.info && ui.info.have) || {};
+    if (n === 0) {
+      var to = String(a.email_to || "").split(",").map(function (x) { return x.trim(); }).filter(Boolean);
+      if (!to.length || !to.every(function (e) { return EMAIL.test(e); })) { return "Enter the email address(es) that should receive the digest."; }
+      if (!EMAIL.test(String(a.email_from || "").trim())) { return "Enter your Gmail address (the one the app password belongs to)."; }
+      if (!String(a.smtp_password || "").trim() && !have.SMTP_PASSWORD) { return "Fill in the Gmail app password."; }
+    } else if (n === 1) {
+      if (!String(a.kaggle_username || "").trim()) { return "Fill in your Kaggle username."; }
+      if (!String(a.kaggle_key || "").trim() && !have.KAGGLE_KEY) { return "Fill in your Kaggle API key."; }
+    } else if (n === 2) {
+      try { root.ScribeCron.cronFor(a.run_time, a.timezone, a.run_days || []); } catch (e) { return e.message; }
+    }
+    return "";
+  }
+  function showStep(n) {
+    stepNow = Math.max(0, Math.min(STEPS.length - 1, n));
+    var bar = $("stepbar"); bar.textContent = "";
+    STEPS.forEach(function (st, i) {
+      var sec = st[1](); if (sec) { sec.classList.toggle("hidden", i !== stepNow); }
+      var li = document.createElement("li"), b = document.createElement("b");
+      li.className = i === stepNow ? "on" : i < stepNow ? "done" : "";
+      b.textContent = i < stepNow ? "\u2713" : String(i + 1); li.appendChild(b); li.appendChild(document.createTextNode(st[0])); bar.appendChild(li);
+    });
+    show("step_back", stepNow > 0); show("step_next", stepNow < STEPS.length - 1);
+  }
+  $("step_next").onclick = function () {
+    var bad = stepProblem(stepNow);
+    var m = $("msg_step"); m.textContent = bad; m.className = "msg" + (bad ? " bad" : "");
+    if (bad) { return; }
+    showStep(stepNow + 1);
+  };
+  $("step_back").onclick = function () { $("msg_step").textContent = ""; showStep(stepNow - 1); };
+  showStep(0);
+
   // ---- the hero: real, current papers, and a Run button once signed in ----
   function heroState() {
     var on = !!ui.login;
@@ -1198,23 +1357,34 @@
     $("hero_setup").textContent = hasVault() ? "Sign in" : "Set up Scribe";
   }
   $("hero_setup").onclick = function (ev) { if (hasVault() && !ui.login) { ev.preventDefault(); openLock(); } };
-  $("hero_run").onclick = function () { if (ui.info && ui.info.configured) { showDash(); run({ update: false, smoke: false }); } else { goSetup(); } };
-  $("dash_run").onclick = function () { run({ update: false, smoke: false }); };
+  $("hero_run").onclick = function () { if (ui.info && ui.info.configured) { showDash(); if (confirmRun()) { run({ update: false, smoke: false }); } } else { goSetup(); } };
+  $("dash_run").onclick = function () { if (confirmRun()) { run({ update: false, smoke: false }); } };
   $("dash_topics").onclick = function () { $("btn_topics").onclick(); };
   $("dash_accounts").onclick = function () { showView("setup"); };
+  $("side_topics").onclick = function () { $("btn_topics").onclick(); };
+  $("side_accounts").onclick = function () { showView("setup"); };
+  $("side_over").onclick = function () { window.scrollTo({ top: 0, behavior: "smooth" }); };
+  $("side_runs").onclick = function () { $("runs_card").scrollIntoView({ behavior: "smooth", block: "center" }); };
+  $("side_out").onclick = function () { $("hdr_signout").onclick(); };
 
   var papersFor = "";
   async function loadPapers() {
     var topic = "";
-    try { var a = (ui.info && ui.info.answers) || {}; topic = ((a.topics || [])[0] || "").replace(/["()\[\]:]/g, " ").trim(); } catch (e) { topic = ""; }
+    try { var a = (ui.info && ui.info.answers) || {}; topic = String((a.topics || [])[0] || "").replace(/["()\[\]{}:*\\~^]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80); } catch (e) { topic = ""; }
     if (papersFor === "x" + topic) { return; }
     papersFor = "x" + topic;
+    var mine = (ui.papersSeq = (ui.papersSeq || 0) + 1);
     var d2 = new Date(), d1 = new Date(d2.getTime() - 30 * 86400000), iso = function (d) { return d.toISOString().slice(0, 10); };
     var q = "HAS_ABSTRACT:y AND FIRST_PDATE:[" + iso(d1) + " TO " + iso(d2) + "]" + (topic ? " AND (" + topic + ")" : " AND OPEN_ACCESS:y") + " sort_cited:y";
     try {
       var r = await fetch("https://www.ebi.ac.uk/europepmc/webservices/rest/search?format=json&resultType=lite&pageSize=3&query=" + encodeURIComponent(q));
       if (!r.ok) { throw new Error("status " + r.status); }
       var list = ((await r.json()).resultList || {}).result || [];
+      if (mine !== ui.papersSeq) { return; }                      // a newer request replaced this one
+      [1, 2, 3].forEach(function (n) {
+        var c = $("rp" + n); c.removeAttribute("href");
+        c.querySelector("small").textContent = ""; c.querySelector("b").textContent = n === 1 ? "No new papers matched just now" : ""; c.querySelector("p").textContent = ""; c.querySelector("em").textContent = "";
+      });
       list.slice(0, 3).forEach(function (p, i) {
         var el = $("rp" + (i + 1)); if (!el) { return; }
         var link = p.doi ? "https://doi.org/" + p.doi : (p.pmid ? "https://pubmed.ncbi.nlm.nih.gov/" + p.pmid + "/" : "");
