@@ -204,6 +204,23 @@
   .lock-logo { display:inline-flex; align-items:center; gap:8px; font-family:var(--serif); font-size:20px; }
   .linkbtn { background:none; border:0; padding:0; color:#3b5bdb; text-decoration:underline; cursor:pointer; font:inherit; box-shadow:none; }
   @keyframes lockin { from { opacity:0; transform:translateY(24px) scale(.97); } to { opacity:1; transform:none; } }
+
+  .dash-head { display:flex; justify-content:space-between; align-items:flex-end; gap:18px; flex-wrap:wrap; margin-bottom:18px; }
+  .dash-head h2 { font-family:var(--serif); font-size:clamp(1.7rem,3.6vw,2.4rem); margin:.1em 0; }
+  .pill { display:inline-block; font-size:12px; font-weight:700; letter-spacing:.06em; text-transform:uppercase; padding:4px 12px; border-radius:99px; background:#d7f6ea; color:#0a6b4d; }
+  .pill.warn { background:#fff1d6; color:#8a5a00; } .pill.bad { background:#fde0e0; color:#a12626; } .pill.run { background:#dde6ff; color:#2a47b5; }
+  .tiles { display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin:6px 0 22px; }
+  .tile { background:#fff; border:1px solid #e3ddd0; border-radius:16px; padding:16px 18px; animation:lockin .5s cubic-bezier(.2,.8,.2,1) both; }
+  .tile small { display:block; font-size:12px; letter-spacing:.07em; text-transform:uppercase; color:#6a7390; margin-bottom:6px; }
+  .tile b { display:block; font-family:var(--serif); font-size:20px; line-height:1.2; } .tile span { display:block; margin-top:6px; font-size:13px; color:#5b6580; }
+  .dash-alert { border-radius:14px; padding:12px 16px; margin-bottom:16px; background:#fff1d6; color:#6b4600; }
+  .dash-alert.bad { background:#fde0e0; color:#8a1f1f; }
+  .chips { display:flex; flex-wrap:wrap; gap:8px; margin:8px 0 14px; } .chips i { font-style:normal; background:#fff; border:1px solid #d9d2c3; border-radius:99px; padding:5px 13px; font-size:14px; }
+  #dash_runs { list-style:none; margin:8px 0 0; padding:0; } #dash_runs li { display:flex; gap:12px; align-items:center; padding:10px 0; border-top:1px solid #e3ddd0; font-size:14px; }
+  #dash_runs li:first-child { border-top:0; } #dash_runs .dot { width:10px; height:10px; border-radius:50%; background:#9aa3b8; flex:none; }
+  #dash_runs .dot.ok { background:#1db37d; } #dash_runs .dot.bad { background:#d64545; } #dash_runs .dot.run { background:#3b5bdb; animation:bob 1.6s ease-in-out infinite; }
+  #dash_runs .when { flex:1; } #dash_runs a { font-size:13px; }
+  @media (max-width:760px) { .tiles { grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
@@ -318,6 +335,35 @@
 </div>
 </div><!-- /landing -->
 
+<div id="dashview" class="hidden">
+<div class="app-wrap">
+<main id="dash">
+  <div class="dash-head">
+    <div><span class="pill" id="dash_pill">All good</span><h2 id="dash_hello">Hello</h2><p class="hint" id="dash_sub"></p></div>
+    <button id="dash_run" class="start">&#9654; Run my digest now</button>
+  </div>
+  <div id="dash_alert" class="dash-alert hidden"></div>
+  <div class="tiles">
+    <div class="tile"><small>Next digest</small><b id="dt_next">&nbsp;</b><span id="dt_next_note"></span></div>
+    <div class="tile"><small>Last run</small><b id="dt_last">&nbsp;</b><span id="dt_last_note"></span></div>
+    <div class="tile"><small>Goes to</small><b id="dt_to">&nbsp;</b><span id="dt_to_note"></span></div>
+  </div>
+  <div id="dash_dock"></div>
+  <div id="dash_msg" class="msg"></div>
+  <section>
+    <h2>What you follow</h2>
+    <div class="chips" id="dash_chips"></div>
+    <p class="hint" id="dash_chips_note"></p>
+    <div class="actions"><button id="dash_topics" class="secondary">Change my topics</button><button id="dash_accounts" class="secondary">Accounts &amp; schedule</button></div>
+  </section>
+  <section>
+    <h2>Recent runs</h2>
+    <ul id="dash_runs"></ul>
+    <p class="hint"><a id="dash_repo" href="https://github.com/" target="_blank" rel="noopener noreferrer">Open my copy of Scribe on GitHub</a></p>
+  </section>
+</main>
+</div>
+</div>
 <div id="setupview" class="hidden">
 <div class="app-wrap">
 <main id="app">
@@ -483,11 +529,11 @@
       <button id="btn_start" class="start">▶ Save my topics and start a test run</button>
       <button id="btn_full" class="secondary">Run the full digest now</button>
     </div>
-    <div id="run_box" class="hidden">
+    <div id="setupview_dock"><div id="run_box" class="hidden">
       <p id="run_status" class="hint"></p>
       <p><a id="run_link" class="hidden" href="https://github.com/" target="_blank" rel="noopener noreferrer">Open the run on GitHub</a></p>
     </div>
-    <ul id="log" class="hidden" aria-live="polite"></ul>
+    <ul id="log" class="hidden" aria-live="polite"></ul></div>
   </section>
 
       <p class="hint"><a href="#" id="back_setup">&larr; Back to page 1 (accounts and schedule)</a></p>

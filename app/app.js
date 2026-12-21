@@ -542,7 +542,7 @@
   function lines(id) { return $(id).value.split("\n").map(function (s) { return s.trim(); }).filter(Boolean); }
 
   function say(text, kind) {
-    var ids = ui.view === "topics" ? ["msg"] : ["msg_connect", "msg_setup"];
+    var ids = ui.view === "dash" ? ["dash_msg"] : ui.view === "topics" ? ["msg"] : ["msg_connect", "msg_setup"];
     ids.forEach(function (id) { var m = $(id); m.textContent = text; m.className = "msg " + (kind || ""); });
   }
 
@@ -557,7 +557,7 @@
 
   function setBusy(on) {
     ui.busy = on;
-    ["btn_keys", "btn_next", "btn_start", "btn_load_set", "btn_use_set", "btn_full", "btn_run_saved", "btn_connect", "btn_topics", "btn_change"].forEach(function (id) { $(id).disabled = on; });
+    ["btn_keys", "btn_next", "btn_start", "btn_load_set", "btn_use_set", "btn_full", "btn_run_saved", "btn_connect", "btn_topics", "btn_change", "dash_run", "dash_topics", "dash_accounts"].forEach(function (id) { $(id).disabled = on; });
   }
 
   // ---- the token: this tab only, unless "Remember on this device" is ticked ----
@@ -757,13 +757,81 @@
 
   // ---- two views in one page: the landing page, and the setup (#setup) ----
   function goSetup() { if (location.hash !== "#setup") { location.hash = "#setup"; } else { route(); } }
+  function setView(which) {                              // landing | setup | dash: exactly one is shown
+    show("landing", which === "landing"); show("setupview", which === "setup"); show("dashview", which === "dash");
+    var navb = $("nav_setup");
+    if (navb) {
+      var ready = !!(ui.info && ui.info.configured);
+      navb.textContent = ready ? "My dashboard" : "Set up Scribe"; navb.setAttribute("href", ready ? "#dashboard" : "#setup");
+      navb.classList.toggle("hidden", which !== "landing");
+    }
+  }
   function route() {
-    var h = location.hash, setup = h === "#setup" || h === "#topics";
-    show("landing", !setup); show("setupview", setup);
-    var navb = $("nav_setup"); if (navb) { navb.classList.toggle("hidden", setup); }
-    if (setup) { window.scrollTo(0, 0); return; }
+    var h = location.hash, ready = !!(ui.info && ui.info.configured);
+    var which = h === "#setup" || h === "#topics" ? "setup" : (h === "#dashboard" && ready ? "dash" : "landing");
+    if (which === "dash") { ui.view = "dash"; dock("dash_dock"); renderDash(); }
+    setView(which);
+    if (which !== "landing") { window.scrollTo(0, 0); return; }
     var target = h.length > 1 ? document.getElementById(h.slice(1)) : null;
     if (target) { target.scrollIntoView(); } else { window.scrollTo(0, 0); }
+  }
+  // the run progress box and log are shared: they sit under whichever page started the run
+  function dock(where) {
+    var to = $(where); if (!to) { return; }
+    ["run_box", "log"].forEach(function (id) { to.appendChild($(id)); });
+  }
+  function ago(ms) {
+    var m = Math.round(ms / 60000), h = Math.round(m / 60);
+    return m < 1 ? "just now" : m < 90 ? m + " min" : h < 36 ? h + " h" : Math.round(h / 24) + " days";
+  }
+  function renderDash() {
+    var info = ui.info; if (!info) { return; }
+    var a = info.answers || {}, now = new Date(), runs = info.runs || [], r0 = runs[0] || null;
+    var dfmt = { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" };
+    var hr = now.getHours();
+    $("dash_hello").textContent = (hr < 12 ? "Good morning, " : hr < 18 ? "Good afternoon, " : "Good evening, ") + ui.login;
+    var active = r0 && r0.status !== "completed", failed = r0 && r0.status === "completed" && r0.conclusion === "failure";
+    var late = minutesLate(info.cron, runs, now, 20);
+    var pill = $("dash_pill");
+    pill.className = "pill" + (active ? " run" : failed ? " bad" : late ? " warn" : "");
+    pill.textContent = active ? "Running now" : failed ? "Last run failed" : late ? "Today's run is late" : "All set";
+    $("dash_sub").textContent = active ? "A digest is being made on GitHub and Kaggle. You can close this page; the email arrives anyway." :
+      "Scribe runs by itself. Everything is in place.";
+    var al = $("dash_alert");
+    al.className = "dash-alert" + (failed ? " bad" : "");
+    show("dash_alert", !!(late || failed) && !active);
+    al.textContent = failed ? "The last run did not succeed. Open it in Recent runs to see why, or run it again." :
+      late ? "Today's scheduled run has not started, " + late + " minutes after its time. GitHub sometimes delays scheduled runs. Press Run my digest now to start it yourself." : "";
+    var nx = fireTime(info.cron, now, 1);
+    $("dt_next").textContent = nx ? nx.toLocaleString([], dfmt) : "On your schedule";
+    $("dt_next_note").textContent = nx ? "in " + ago(nx - now) + " \u00b7 " + (a.when || "your chosen days") : "";
+    $("dt_last").textContent = r0 ? new Date(r0.created_at).toLocaleString([], dfmt) : "No runs yet";
+    $("dt_last_note").textContent = r0 ? (r0.status === "completed" ? (r0.conclusion === "success" ? "Finished and emailed" : (r0.conclusion || "done")) : "In progress") +
+      " \u00b7 " + (r0.event === "schedule" ? "scheduled" : "started by hand") : "";
+    $("dt_to").textContent = a.email_to || "Your saved address";
+    $("dt_to_note").textContent = "Reader\u2019s Digest, top papers with short summaries";
+    var chips = $("dash_chips"), items = (a.topics || []).concat(a.questions || []);
+    chips.textContent = "";
+    items.forEach(function (t) { var i = document.createElement("i"); i.textContent = t; chips.appendChild(i); });
+    var sets = currentSets(info);
+    $("dash_chips_note").textContent = items.length ? (sets.active ? "Topic set: " + sets.active + " (" + Object.keys(sets.sets).length + " saved)." : "") :
+      "Your topics were set up outside this page, so they are kept in your copy on GitHub. Change my topics lets you set a list here and save it as a named set.";
+    var ul = $("dash_runs"); ul.textContent = "";
+    runs.forEach(function (r) {
+      var li = document.createElement("li"), dot = document.createElement("span"), w = document.createElement("span"), l = document.createElement("a");
+      var cls = r.status !== "completed" ? "run" : r.conclusion === "success" ? "ok" : r.conclusion === "failure" ? "bad" : "";
+      dot.className = "dot " + cls; w.className = "when";
+      w.textContent = new Date(r.created_at).toLocaleString([], dfmt) + " \u00b7 " + (r.event === "schedule" ? "scheduled" : "by hand") + " \u00b7 " +
+        (r.status === "completed" ? (r.conclusion || "done") : r.status);
+      l.textContent = "Details"; l.target = "_blank"; l.rel = "noopener noreferrer";
+      if (/^https:\/\/github\.com\//.test(r.html_url || "")) { l.href = r.html_url; } else { l = document.createTextNode(""); }
+      li.appendChild(dot); li.appendChild(w); li.appendChild(l); ul.appendChild(li);
+    });
+    if (!runs.length) { var e = document.createElement("li"); e.textContent = "No runs yet. Press Run my digest now."; ul.appendChild(e); }
+    $("dash_repo").href = "https://github.com/" + info.repo;
+  }
+  function showDash() {
+    if (location.hash !== "#dashboard") { location.hash = "#dashboard"; } else { route(); }
   }
   window.addEventListener("hashchange", route);
   route();
@@ -829,7 +897,7 @@
   }
 
   function showView(name) {
-    ui.view = name;
+    ui.view = name; setView("setup"); dock("setupview_dock");
     show("view_setup", name === "setup"); show("view_topics", name === "topics");
     show("saved", false); show("form", true); show("intro", false);
     if (ui.info) { renderSets(); }
@@ -877,8 +945,8 @@
       fillForm(ui.info.answers);
       markSaved(ui.info);
       if (ui.info.configured) {
-        summary(ui.info); show("saved", true); show("form", false); show("intro", false);
-        say("", "");
+        show("saved", false); show("form", false); show("intro", false);
+        say("", ""); showDash();
       } else if (keysReady(ui.info)) {
         showView("topics");                         // accounts are done: straight to the topics page
         say("Your accounts are connected. Choose what to follow.", "");
@@ -931,7 +999,7 @@
       var state = await launch(answers, options, addLog);
       if (state.updated) { $("smtp_password").value = ""; $("kaggle_key").value = ""; }
       ui.info = await inspect(new GitHub(answers.github_token), ui.login || state.repo.split("/")[0]);
-      markSaved(ui.info); renderSets();
+      markSaved(ui.info); renderSets(); if (ui.view === "dash") { renderDash(); }
       if (state.asked) { watchRun(state.repo, state.asked); }
     } catch (e) {
       say(e instanceof CloudError ? e.message : "Something went wrong: " + e.message, "bad");
@@ -1130,7 +1198,10 @@
     $("hero_setup").textContent = hasVault() ? "Sign in" : "Set up Scribe";
   }
   $("hero_setup").onclick = function (ev) { if (hasVault() && !ui.login) { ev.preventDefault(); openLock(); } };
-  $("hero_run").onclick = function () { goSetup(); setTimeout(function () { if (ui.info && ui.info.configured) { run({ update: false, smoke: false }); } }, 200); };
+  $("hero_run").onclick = function () { if (ui.info && ui.info.configured) { showDash(); run({ update: false, smoke: false }); } else { goSetup(); } };
+  $("dash_run").onclick = function () { run({ update: false, smoke: false }); };
+  $("dash_topics").onclick = function () { $("btn_topics").onclick(); };
+  $("dash_accounts").onclick = function () { showView("setup"); };
 
   var papersFor = "";
   async function loadPapers() {
